@@ -50,7 +50,7 @@ const albums = $derived(((data && data.albums) || []).slice().sort((x, y) => {
           : String(x.updated_at || "").localeCompare(
               String(y.updated_at || ""),
             );
-    return a * sdir || String(x.name).localeCompare(String(y.name), "ko");
+    return (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0) || a * sdir || String(x.name).localeCompare(String(y.name), "ko");
   }));
 let prefs = $state.raw(_init(fxPrefsLoad));
 const setPrefsS = (v) => { prefs = typeof v === "function" ? v(prefs) : v; };
@@ -156,7 +156,7 @@ $effect(() => {
                   setSel(a.id);
                 }} lines={[
                   {
-                    t: `${a.count == null ? "…" : axN(a.count) + "개"}${a.shared ? " \xB7 공유 " + a.members + "명" : ""}${a.conditions ? " \xB7 조건 " + a.conditions : ""}`,
+                    t: `${a.pinned ? "고정 \xB7 " : ""}${a.count == null ? "…" : axN(a.count) + "개"}${a.shared ? " \xB7 공유 " + a.members + "명" : ""}${a.conditions ? " \xB7 조건 " + a.conditions : ""}`,
                   },
                   {
                     t:

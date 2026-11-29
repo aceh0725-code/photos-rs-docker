@@ -11,7 +11,7 @@ use unicode_general_category::{get_general_category, GeneralCategory as GC};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::config::Settings;
-use crate::db::RowExt;
+use crate::db::{self, RowExt};
 use crate::dsm::{DsmCredentials, DsmError};
 use crate::livemotion;
 use super::AppState;
@@ -25,7 +25,7 @@ const TRIES: usize = 20;
 static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
 
 pub fn routes() -> Router {
-    Router::new().route("/api/upload/config", get(config)).route("/api/upload/writable", get(writable)).route("/api/upload/diag", get(diag)).route("/api/upload", put(upload))
+    Router::new().route("/api/upload/config", get(config)).route("/api/upload/writable", get(writable)).route("/api/upload/diag", get(diag)).route("/api/upload/exists", get(exists)).route("/api/upload", put(upload))
 }
 
 fn spool_dir(s: &Settings) -> std::path::PathBuf {
@@ -195,12 +195,71 @@ async fn diag(ctx: Ctx) -> ApiResult {
     ))
 }
 
+/// 올릴 폴더를 고르지 않았을 때의 자리: <기본 위치>/<연-월>
+fn auto_dest(st: &AppState, session: &AppSession) -> Result<String, ApiError> {
+    let s = &st.settings;
+    let month = chrono::Utc::now().with_timezone(&s.tz()).format("%Y-%m").to_string();
+    // 앱 계정의 "내 폴더": 앱 전용 개인 폴더 (UPLOAD_DEST 의 /home 뒤쪽을 그대로 쓴다. 기본 Photos/Uploads)
+    // 기본 위치(0.76.0): 누구든 앱 폴더(library)의 내 폴더. UPLOAD_DEST 의 /home 뒤쪽을 그대로 쓴다 (기본 Photos/Uploads)
+    let sub = format!("{}/{month}", s.upload_dest.trim_end_matches('/').strip_prefix("/home").unwrap_or("/Photos/Uploads"));
+    Ok(match st.dsm.local().filter(|_| local_available(s)).and_then(|l| l.home_dest(&session.account.to_lowercase(), &sub)) {
+        Some(d) => d,
+        None if session.local => return Err(ApiError::new(404, "upload is off")),
+        // 앱 폴더가 없는 설치: 예전처럼 시놀로지 내 폴더로 DSM 이 올린다
+        None => format!("{}/{month}", s.upload_dest.trim_end_matches('/')),
+    })
+}
+
+/// 0.83.0: 올릴 자리에 같은 이름·크기의 파일이 이미 있는지 색인(DB)만 보고 답한다. 디스크는 읽지 않는다.
+/// 자동 위치(auto)면 지난달 폴더에 올린 것도 찾도록 <기본 위치> 아래 전체를 본다. 아직 색인 전인 파일은 모른다(그때는 그냥 올린다).
+async fn already(st: &AppState, dest: &str, auto: bool, name: &str, size: i64) -> Result<bool, ApiError> {
+    let conn = db::get(&st.pool).await?;
+    let rows = conn
+        .q(
+            "SELECT f.source_key, f.relative_path FROM assets a JOIN folders f ON f.id = a.folder_id \
+             WHERE a.filename = %s AND a.file_size = %s AND a.status IN ('active', 'processing') LIMIT 200",
+            crate::args![name.to_string(), size],
+        )
+        .await?;
+    let base = if auto { dest.rsplit_once('/').map(|x| x.0) } else { None };
+    Ok(rows.iter().any(|r| {
+        let Some(src) = st.settings.source(&r.s(0)).filter(|x| !x.dsm_path.is_empty()) else { return false };
+        let p = crate::authz::dsm_folder_path(src, r.s(1).trim_matches('/'));
+        in_dest(&p, dest, base)
+    }))
+}
+
+fn in_dest(path: &str, dest: &str, base: Option<&str>) -> bool {
+    path == dest || base.is_some_and(|b| path.strip_prefix(b).is_some_and(|rest| rest.starts_with('/')))
+}
+
+async fn exists(ctx: Ctx) -> ApiResult {
+    let (Some(name), Some(size)) = (ctx.q("name"), ctx.q_int_opt("size")?) else { return Err(ApiError::unprocessable("name, size: field required")) };
+    let folder_id = ctx.q_int_opt("folder_id")?;
+    let st = ctx.st.clone();
+    let session = {
+        let conn = ctx.db().await?;
+        ctx.require_session(&conn).await?
+    };
+    if !available_for(&st.settings, &session) {
+        return Err(ApiError::new(404, "upload is off"));
+    }
+    let Some(fname) = safe_name(&name) else { return Err(ApiError::new(415, "unsupported file type")) };
+    let dest = match folder_id {
+        Some(f) => folder_dest(&ctx, &session, f).await?,
+        None => auto_dest(&st, &session)?,
+    };
+    let found = already(&st, &dest, folder_id.is_none(), &fname, size).await?;
+    Ok(json_with(&json!({"exists": found}), &NO_STORE))
+}
+
 async fn upload(ctx: Ctx, body: Body) -> ApiResult {
     let Some(name) = ctx.q("name") else { return Err(ApiError::unprocessable("name: field required")) };
     if name.chars().count() > 400 {
         return Err(ApiError::unprocessable("name: too long"));
     }
     let folder_id = ctx.q_int_opt("folder_id")?;
+    let skip = ctx.q("skip").as_deref() == Some("1");
     ctx.check_origin()?;
     ctx.check_csrf()?;
     let st = ctx.st.clone();
@@ -257,26 +316,20 @@ async fn upload(ctx: Ctx, body: Body) -> ApiResult {
     } else {
         None
     };
-    let month = chrono::Utc::now().with_timezone(&s.tz()).format("%Y-%m").to_string();
+    let auto = dest_dir.is_none();
     let dest = match dest_dir {
         Some(d) => d,
-        // 앱 계정의 "내 폴더": 앱 전용 개인 폴더 (UPLOAD_DEST 의 /home 뒤쪽을 그대로 쓴다. 기본 Photos/Uploads)
-        // 기본 위치(0.76.0): 누구든 앱 폴더(library)의 내 폴더. UPLOAD_DEST 의 /home 뒤쪽을 그대로 쓴다 (기본 Photos/Uploads)
-        None => {
-            let sub = format!("{}/{month}", s.upload_dest.trim_end_matches('/').strip_prefix("/home").unwrap_or("/Photos/Uploads"));
-            match st.dsm.local().filter(|_| local_available(s)).and_then(|l| l.home_dest(&session.account.to_lowercase(), &sub)) {
-                Some(d) => d,
-                None if session.local => return Err(ApiError::new(404, "upload is off")),
-                // 앱 폴더가 없는 설치: 예전처럼 시놀로지 내 폴더로 DSM 이 올린다
-                None => format!("{}/{month}", s.upload_dest.trim_end_matches('/')),
-            }
-        }
+        None => auto_dest(&st, &session)?,
     };
     if let Some((heic, mov, _)) = live {
         let stem = fname.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or_else(|| fname.clone());
         for k in 0..TRIES {
             let name = |ext: &str| if k == 0 { format!("{stem}.{ext}") } else { numbered(&format!("{stem}.{ext}"), k) };
             let (hn, mn) = (name("HEIC"), name("MOV"));
+            // 바꾼 뒤의 크기로 견줘야 해서 라이브 포토 변환은 여기서 건너뛰기를 본다
+            if skip && already(&st, &dest, auto, &hn, heic.len() as i64).await? {
+                return Ok(json_with(&json!({"skipped": true, "name": hn, "folder": dest_label(s)}), &NO_STORE));
+            }
             if !put_bytes(&st, &creds, &session.account, &dest, &hn, &heic, "image/heic", s).await? {
                 continue;
             }
@@ -324,5 +377,16 @@ async fn put_bytes(st: &AppState, c: &DsmCredentials, account: &str, dest: &str,
             tracing::warn!("upload failed ({e})");
             Err(ApiError::new(502, "dsm unavailable"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dest_match() {
+        assert!(super::in_dest("/home/Up/2026-11", "/home/Up/2026-11", None));
+        assert!(!super::in_dest("/home/Up/2026-10", "/home/Up/2026-11", None));
+        assert!(super::in_dest("/home/Up/2026-10", "/home/Up/2026-11", Some("/home/Up")));
+        assert!(!super::in_dest("/home/Upx/2026-10", "/home/Up/2026-11", Some("/home/Up")));
     }
 }

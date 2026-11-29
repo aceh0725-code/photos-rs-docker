@@ -35,6 +35,21 @@ fn dup_groups_sql() -> String {
     .replace("{scope}", &vscope())
 }
 
+/// 연속 촬영(0.83.0): 같은 폴더·같은 카메라에서 앞 사진과 2초 안에 이어 찍은 사진 묶음. 촬영 시각이 있는 사진만.
+/// 내용을 비교한 것은 아니다. `r` 은 사진마다의 묶음 표시, `g` 는 두 장 이상인 묶음.
+fn near_groups_sql() -> String {
+    "WITH vis AS (SELECT a.id, a.file_size, a.folder_id, a.capture_time t, COALESCE(m.camera_model, '') cam \
+              FROM asset_vis v JOIN assets a ON a.id = v.asset_id LEFT JOIN asset_metadata m ON m.asset_id = a.id \
+              JOIN user_folder_access u ON u.folder_id = v.folder_id AND u.user_id = %(uid)s AND u.allowed \
+                   AND u.checked_at > now() - make_interval(secs => %(stale)s::float8) \
+              WHERE a.file_size > 0 AND a.media_type = 'image' AND a.capture_time IS NOT NULL {scope}), \
+         s AS (SELECT *, CASE WHEN t - lag(t) OVER w <= interval '2 seconds' THEN 0 ELSE 1 END brk FROM vis \
+               WINDOW w AS (PARTITION BY folder_id, cam ORDER BY t, id)), \
+         r AS (SELECT *, sum(brk) OVER (PARTITION BY folder_id, cam ORDER BY t, id) run FROM s), \
+         g AS (SELECT folder_id, cam, run, count(*) n, max(t) last, sum(file_size) - max(file_size) spare FROM r GROUP BY 1, 2, 3 HAVING count(*) > 1)"
+    .replace("{scope}", &vscope())
+}
+
 pub fn routes() -> Router {
     Router::new().route("/api/saver/summary", get(summary)).route("/api/saver/list", get(list))
 }
@@ -59,6 +74,9 @@ async fn summary(ctx: Ctx) -> ApiResult {
         })
         .await?;
     let raw = conn.qn1(&format!("SELECT count(*), COALESCE(sum(a.file_size), 0)::bigint {vis} AND {RAW_SQL}"), p.clone()).await?;
+    let near = conn
+        .qn1(&format!("{} SELECT count(*), COALESCE(sum(n), 0)::bigint, COALESCE(sum(spare), 0)::bigint FROM g", near_groups_sql()), p.clone())
+        .await?;
     let two = |r: &Option<_>| -> J {
         match r {
             Some(r) => json!({"files": RowExt::i64(r, 0), "bytes": RowExt::i64(r, 1)}),
@@ -69,14 +87,20 @@ async fn summary(ctx: Ctx) -> ApiResult {
         Some(r) => json!({"groups": r.i64(0), "files": r.i64(1), "bytes": r.i64(2)}),
         None => json!({"groups": 0, "files": 0, "bytes": 0}),
     };
-    Ok(json_with(&json!({"dup": dupj, "big": two(&big), "raw": two(&raw), "big_min": BIG_MIN}), &NO_STORE))
+    let nearj = match &near {
+        Some(r) => json!({"groups": r.i64(0), "files": r.i64(1), "bytes": r.i64(2)}),
+        None => json!({"groups": 0, "files": 0, "bytes": 0}),
+    };
+    Ok(json_with(&json!({"near": nearj, "dup": dupj, "big": two(&big), "raw": two(&raw), "big_min": BIG_MIN}), &NO_STORE))
 }
 
 async fn list(ctx: Ctx) -> ApiResult {
     let kind = ctx.q("kind").unwrap_or_default();
-    if !["dup", "big", "raw"].contains(&kind.as_str()) {
-        return Err(ApiError::unprocessable("kind: dup | big | raw"));
+    if !["dup", "near", "big", "raw"].contains(&kind.as_str()) {
+        return Err(ApiError::unprocessable("kind: dup | near | big | raw"));
     }
+    // 중복·연속 촬영은 묶음 단위로 넘긴다
+    let grouped = kind == "dup" || kind == "near";
     let offset = ctx.q_int_range("offset", 0, 0, 200000)?;
     let limit = ctx.q_int_range("limit", 60, 1, 200)?;
     let conn = ctx.db().await?;
@@ -97,6 +121,15 @@ async fn list(ctx: Ctx) -> ApiResult {
             dup_groups_sql()
         );
         conn.qn(&sql, p).await?.iter().map(|r| (r.uuid(0), r.i64(1))).collect()
+    } else if kind == "near" {
+        // 최근에 찍은 묶음부터, 묶음 안은 찍은 순서
+        let sql = format!(
+            "{}, gp AS (SELECT folder_id, cam, run, row_number() OVER (ORDER BY last DESC, folder_id, cam, run) gi FROM g \
+             ORDER BY gi LIMIT %(n)s OFFSET %(off)s) \
+             SELECT r.id, gp.gi FROM r JOIN gp USING (folder_id, cam, run) ORDER BY gp.gi, r.t, r.id",
+            near_groups_sql()
+        );
+        conn.qn(&sql, p).await?.iter().map(|r| (r.uuid(0), r.i64(1))).collect()
     } else {
         let cond = if kind == "big" { "AND a.file_size >= %(big)s".to_string() } else { format!("AND {RAW_SQL}") };
         if kind == "big" {
@@ -105,7 +138,7 @@ async fn list(ctx: Ctx) -> ApiResult {
         let sql = format!("SELECT a.id {vis} {cond} ORDER BY a.file_size DESC, a.id LIMIT %(n)s OFFSET %(off)s");
         conn.qn(&sql, p).await?.iter().enumerate().map(|(i, r)| (r.uuid(0), i as i64)).collect()
     };
-    let (more, picked) = if kind == "dup" {
+    let (more, picked) = if grouped {
         let groups: std::collections::BTreeSet<i64> = picked.iter().map(|x| x.1).collect();
         let more = groups.len() as i64 > limit;
         let last = groups.iter().nth(limit as usize).copied();
@@ -140,7 +173,7 @@ async fn list(ctx: Ctx) -> ApiResult {
         j["size"] = json!(r.size);
         j["name"] = json!(name);
         j["where"] = json!(if dir.is_empty() { root } else { format!("{root}/{dir}") });
-        if kind == "dup" {
+        if grouped {
             j["group"] = json!(g);
         }
         items.push(j);
@@ -154,5 +187,7 @@ mod tests {
     fn dup_sql_scoped() {
         let s = super::dup_groups_sql();
         assert!(s.contains("HAVING count(*) > 1") && s.contains("skeys") && !s.contains("{scope}"));
+        let n = super::near_groups_sql();
+        assert!(n.contains("HAVING count(*) > 1") && n.contains("skeys") && !n.contains("{scope}"));
     }
 }

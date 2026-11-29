@@ -46,7 +46,7 @@
     if (busy) return;
     busy = true;
     const off = reset ? 0 : next;
-    apiFetch(`/api/saver/list?kind=${tab}&offset=${off}&limit=${tab === "dup" ? 30 : 60}`)
+    apiFetch(`/api/saver/list?kind=${tab}&offset=${off}&limit=${tab === "dup" || tab === "near" ? 30 : 60}`)
       .then((r) => {
         gxReg(r);
         items = reset ? r.items : items.concat(r.items);
@@ -54,6 +54,13 @@
         next = r.next_offset;
       }, () => (err = true))
       .finally(() => (busy = false));
+  }
+  // 0.83.0: "중복 의심" 탭 안에서 같은 사진 / 연속 촬영을 고른다
+  const grouped = $derived(tab === "dup" || tab === "near");
+  function keepThis(x) {
+    const s = new Set(sel);
+    for (const y of groups.find((g) => g[0].group === x.group) || []) y.id === x.id ? s.delete(y.id) : s.add(y.id);
+    sel = s;
   }
   function go(k) {
     if (k === tab) return;
@@ -68,7 +75,7 @@
 
   // 중복 묶음
   const groups = $derived.by(() => {
-    if (tab !== "dup") return [];
+    if (!grouped) return [];
     const m = new Map();
     for (const x of items) (m.get(x.group) || m.set(x.group, []).get(x.group)).push(x);
     return [...m.values()];
@@ -120,10 +127,15 @@
 <div class="gs-sec"><span>저장공간 절약</span></div>
 <div class="gs-hint">색인된 정보(크기·촬영 시각·이름)로만 찾아요. 파일 내용을 비교하지 않아서 "중복 의심"이에요. 고른 사진만 지우고, 지우기 전에 권한을 다시 확인해요.</div>
 <div class="gs-seg sv-seg" style="--n:3" role="group">
-  {#each TABS as [k, l] (k)}<button type="button" class={"gs-segb" + (tab === k ? " on" : "")} aria-pressed={tab === k} onclick={() => go(k)}>{l}{#if sum}<small class="sv-n">{num(sum[k].files)}</small>{/if}</button>{/each}
+  {#each TABS as [k, l] (k)}<button type="button" class={"gs-segb" + (tab === k || (k === "dup" && tab === "near") ? " on" : "")} aria-pressed={tab === k || (k === "dup" && tab === "near")} onclick={() => go(k)}>{l}{#if sum}<small class="sv-n">{num(sum[k].files)}</small>{/if}</button>{/each}
 </div>
+{#if grouped}<div class="gs-seg sv-seg" style="--n:2" role="group" aria-label="묶는 방법">
+    {#each [["dup", "같은 사진"], ["near", "연속 촬영"]] as [k, l] (k)}<button type="button" class={"gs-segb" + (tab === k ? " on" : "")} aria-pressed={tab === k} onclick={() => go(k)}>{l}{#if sum}<small class="sv-n">{num(sum[k].files)}</small>{/if}</button>{/each}
+  </div>{/if}
+{#if tab === "near"}<div class="gs-hint">같은 폴더에서 같은 카메라로 2초 안에 이어 찍은 사진을 묶어요. 비슷한지는 직접 보고, 남길 사진에서 "이것만 남기기"를 누르세요.</div>{/if}
 {#if sum}<div class="sv-sum">
-    {#if tab === "dup"}{#if sum.dup.groups}{`비슷한 묶음 ${num(sum.dup.groups)}개 · 한 장씩만 남기면 약 ${fb(sum.dup.bytes)} 아껴요`}{:else}중복으로 보이는 사진이 없어요{/if}
+    {#if tab === "near"}{#if sum.near.groups}{`연속 촬영 묶음 ${num(sum.near.groups)}개 · ${num(sum.near.files)}장`}{:else}연속으로 찍은 사진이 없어요{/if}
+    {:else if tab === "dup"}{#if sum.dup.groups}{`비슷한 묶음 ${num(sum.dup.groups)}개 · 한 장씩만 남기면 약 ${fb(sum.dup.bytes)} 아껴요`}{:else}중복으로 보이는 사진이 없어요{/if}
     {:else if tab === "big"}{`${fb(sum.big_min)} 이상 ${num(sum.big.files)}개 · 모두 ${fb(sum.big.bytes)}`}
     {:else}{`DNG ${num(sum.raw.files)}개 · 모두 ${fb(sum.raw.bytes)}`}{/if}
   </div>{/if}
@@ -133,10 +145,10 @@
 {#if err && !items.length}<div class="gs-note">불러오지 못했어요</div>
 {:else if busy && !items.length}<div class="gs-note">찾는 중</div>
 {:else if !items.length}<div class="gs-note">해당하는 사진이 없어요</div>
-{:else if tab === "dup"}
+{:else if grouped}
   {#each groups as g (g[0].group)}<div class="sv-grp">
-      <div class="sv-gh">{`${g.length}장 · 한 장 ${fb(g[0].size || 0)}`}{#if g.every((x) => sel.has(x.id) || locked.has(x.id)) && g.some((x) => locked.has(x.id))}{" · 한 장은 남겨요"}{/if}</div>
-      <div class="sv-list">{#each g as x, i (x.id)}{@render row(x, i === 0)}{/each}</div>
+      <div class="sv-gh">{tab === "near" ? `${g.length}장` : `${g.length}장 · 한 장 ${fb(g[0].size || 0)}`}{#if g.every((x) => sel.has(x.id) || locked.has(x.id)) && g.some((x) => locked.has(x.id))}{" · 한 장은 남겨요"}{/if}</div>
+      <div class="sv-list">{#each g as x, i (x.id)}{@render row(x, tab === "dup" && i === 0)}{#if tab === "near"}<button type="button" class="ft-btn sv-keep" onclick={() => keepThis(x)}>이것만 남기기</button>{/if}{/each}</div>
     </div>{/each}
 {:else}
   <div class="sv-list">{#each items as x (x.id)}{@render row(x, false)}{/each}</div>

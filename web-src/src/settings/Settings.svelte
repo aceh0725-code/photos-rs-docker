@@ -17,6 +17,7 @@
   import GxProfile from "../settings/GxProfile.svelte";
   import GxLinkAddr from "../settings/GxLinkAddr.svelte";
   import GxShowSet from "../settings/GxShowSet.svelte";
+  import GxUpSet from "../settings/GxUpSet.svelte";
   import GxSaver from "../settings/GxSaver.svelte";
 let { session, onBack, onLogout } = $props();
 // 앱 계정을 쓰는 방식(local, hybrid)에서 앱 계정 본인이나 관리자에게는 "로그인된 기기" 화면에 비밀번호·계정 관리도 함께 있다
@@ -343,7 +344,7 @@ const cols = $derived({
                     sh.gvBindM && sh.gvBindM(el);
                   })}><span
         class="gs-sw-k"
-        aria-hidden="true"></span></button></div></div>{/if}{#if pg === "lang"}<GxLookSet part="lang" />{/if}{#if pg === "diag"}<GxDiagSet />{/if}{#if pg === "linkaddr"}<GxLinkAddr />{/if}{#if pg === "show"}<GxShowSet />{/if}{#if pg === "saver"}<GxSaver tz={session.timezone} />{/if}{#if pg === "account"}{#if gxAcc}<GxAccounts {session} />{/if}<div
+        aria-hidden="true"></span></button></div></div>{/if}{#if pg === "lang"}<GxLookSet part="lang" />{/if}{#if pg === "diag"}<GxDiagSet />{/if}{#if pg === "linkaddr"}<GxLinkAddr />{/if}{#if pg === "show"}<GxShowSet />{/if}{#if pg === "upload"}<GxUpSet />{/if}{#if pg === "saver"}<GxSaver tz={session.timezone} />{/if}{#if pg === "account"}{#if gxAcc}<GxAccounts {session} />{/if}<div
   class="gs-sec"><span>로그인된 기기</span></div><GxDevices local={!!session.local_account} />{/if}{#if pg === "about"}<div
   class="gs-sec"><span>앱 정보</span></div><div
   class="gs-rows"><div

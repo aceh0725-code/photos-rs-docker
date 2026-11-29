@@ -160,6 +160,7 @@ async fn get_asset_tags(Path(asset_id): Path<String>, ctx: Ctx) -> ApiResult {
 async fn put_asset_tags(Path(asset_id): Path<String>, ctx: Ctx, body: Bytes) -> ApiResult {
     ctx.check_origin()?;
     ctx.check_csrf()?;
+    super::albums::reset_cache();
     let body = parse_json_body(&body)?;
     let aid = uid_of(&asset_id)?;
     let names = clean_many(body.as_object().and_then(|o| o.get("tags")));
@@ -201,6 +202,7 @@ fn py_str(v: &J) -> String {
 async fn bulk(ctx: Ctx, body: Bytes) -> ApiResult {
     ctx.check_origin()?;
     ctx.check_csrf()?;
+    super::albums::reset_cache();
     let body = parse_json_body(&body)?;
     let empty = serde_json::Map::new();
     let o = body.as_object().unwrap_or(&empty);
@@ -254,6 +256,7 @@ async fn bulk(ctx: Ctx, body: Bytes) -> ApiResult {
 async fn rename(ctx: Ctx, body: Bytes) -> ApiResult {
     ctx.check_origin()?;
     ctx.check_csrf()?;
+    super::albums::reset_cache();
     let body = parse_json_body(&body)?;
     let o = body.as_object();
     let a = clean(o.and_then(|o| o.get("from")));
@@ -292,6 +295,7 @@ async fn delete_tag(ctx: Ctx) -> ApiResult {
     let name = name_q(&ctx)?;
     ctx.check_origin()?;
     ctx.check_csrf()?;
+    super::albums::reset_cache();
     let Some(n) = clean(Some(&J::String(name))) else { return Err(ApiError::new(422, "bad name")) };
     let conn = ctx.db().await?;
     let s = ctx.require_session(&conn).await?;

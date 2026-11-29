@@ -2204,3 +2204,15 @@ body:has(.lp-bar) .gx-nav,body:has(.lp-bar) .gx-hpill,body:has(.lp-bar) .ax-back
 :root[data-theme="dark"]{--bx-surface:#2a2b2e}
 /* 0.82.8 추천 카드: 표지 없는 카드의 보라→청록 그라데이션을 어두운 단색으로 (흰 글씨가 위에 올라가므로 어두운 색 유지) */
 .rc-ph,.rcr .rc-ph{background:#2b3340}
+
+/* 0.83.0 업로드 대기열: 실패·건너뜀 도구 줄 */
+.up-tools{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin:0 0 8px}
+.up-file.up-skip{opacity:.7}
+.up-file.up-skip .up-bar{visibility:hidden}
+
+/* 0.83.0 저장공간 절약: 연속 촬영의 "이것만 남기기" */
+.sv-keep{align-self:flex-end;margin:0 0 8px}
+
+/* 0.83.0 설정 > 업로드: 왼쪽 제목·설명, 오른쪽 스위치 */
+.gs-up>.gx-col{flex:1;min-width:0;gap:4px}
+.gs-up .gs-k,.gs-up .gs-sm{word-break:keep-all;overflow-wrap:anywhere}

@@ -85,17 +85,30 @@ pub fn reset_cache() {
 
 // ---------------------------------------------------------------- 보이는 항목 계산 (미리보기와 적용이 같은 SQL)
 
-const SC_ALBUM: &str = "sc AS (SELECT id, folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps \
+/// 0.83.0: 카메라·태그 조건 (비어 있으면 통과). `id` 는 그 질의에서 사진 번호를 가리키는 식
+macro_rules! extra_cond {
+    ($id:literal) => {
+        concat!(
+            " AND (sc.camera IS NULL OR EXISTS (SELECT 1 FROM asset_metadata cm WHERE cm.asset_id = ", $id, " AND cm.camera_model = sc.camera))",
+            " AND (sc.tag_id IS NULL OR EXISTS (SELECT 1 FROM asset_tags ct WHERE ct.asset_id = ", $id, " AND ct.tag_id = sc.tag_id))"
+        )
+    };
+}
+pub(crate) use extra_cond;
+
+const SC_ALBUM: &str = "sc AS (SELECT id, folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps, camera, tag_id \
 FROM album_scopes WHERE album_id = %(aid)s AND status = 'approved')";
 const SC_PREVIEW: &str = "sc AS (SELECT 0::bigint AS id, %(pf)s::bigint AS folder_id, %(pinc)s::boolean AS include_subfolders, %(ptypes)s::text[] AS media_types, \
-%(pdf)s::timestamptz AS date_from, %(pdt)s::timestamptz AS date_to, %(pmo)s::boolean AS allow_motion, %(pgps)s::boolean AS share_gps)";
+%(pdf)s::timestamptz AS date_from, %(pdt)s::timestamptz AS date_to, %(pmo)s::boolean AS allow_motion, %(pgps)s::boolean AS share_gps, \
+%(pcam)s::text AS camera, %(ptag)s::bigint AS tag_id)";
 const SUB: &str = "sub(scope_id, id) AS (SELECT id, folder_id FROM sc UNION ALL SELECT s.scope_id, f.id FROM sub s \
 JOIN sc ON sc.id = s.scope_id AND sc.include_subfolders JOIN folders f ON f.parent_id = s.id AND f.missing_at IS NULL)";
 
 fn match_(extra: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM sub JOIN sc ON sc.id = sub.scope_id WHERE sub.id = a.folder_id AND a.media_type = ANY(sc.media_types) \
-         AND (sc.date_from IS NULL OR a.effective_time >= sc.date_from) AND (sc.date_to IS NULL OR a.effective_time < sc.date_to){extra})"
+         AND (sc.date_from IS NULL OR a.effective_time >= sc.date_from) AND (sc.date_to IS NULL OR a.effective_time < sc.date_to){cond}{extra})",
+        cond = extra_cond!("a.id")
     )
 }
 
@@ -117,10 +130,10 @@ fn gps_ok() -> String {
     match_(" AND sc.share_gps")
 }
 
-const CAND: &str = "cand AS (SELECT x.asset_id AS id FROM album_assets x WHERE x.album_id = %(aid)s AND x.reason = 'manual' \
+const CAND: &str = concat!("cand AS (SELECT x.asset_id AS id FROM album_assets x WHERE x.album_id = %(aid)s AND x.reason = 'manual' \
 UNION SELECT v.asset_id FROM sub JOIN sc ON sc.id = sub.scope_id JOIN asset_vis v ON v.folder_id = sub.id AND v.media_type = ANY(sc.media_types) \
-AND (sc.date_from IS NULL OR v.t >= sc.date_from) AND (sc.date_to IS NULL OR v.t < sc.date_to) \
-WHERE NOT EXISTS (SELECT 1 FROM album_assets e WHERE e.album_id = %(aid)s AND e.asset_id = v.asset_id AND e.reason = 'excluded'))";
+AND (sc.date_from IS NULL OR v.t >= sc.date_from) AND (sc.date_to IS NULL OR v.t < sc.date_to)", extra_cond!("v.asset_id"), " \
+WHERE NOT EXISTS (SELECT 1 FROM album_assets e WHERE e.album_id = %(aid)s AND e.asset_id = v.asset_id AND e.reason = 'excluded'))");
 const V_ASSET: &str = "JOIN asset_vis v ON v.asset_id = c.id AND v.media_type IN ('image', 'video')";
 
 pub fn items_sql(cursor: &str) -> String {
@@ -164,13 +177,15 @@ fn preview_sql() -> String {
          JOIN user_folder_access u ON u.folder_id = v.folder_id AND u.user_id = %(uid)s AND u.allowed AND u.checked_at > now() - make_interval(secs => %(stale)s::float8) \
          JOIN assets a ON a.id = v.asset_id LEFT JOIN asset_metadata m ON m.asset_id = a.id \
          WHERE v.media_type = ANY(sc.media_types) AND v.media_type IN ('image', 'video') \
-         AND (sc.date_from IS NULL OR v.t >= sc.date_from) AND (sc.date_to IS NULL OR v.t < sc.date_to)"
+         AND (sc.date_from IS NULL OR v.t >= sc.date_from) AND (sc.date_to IS NULL OR v.t < sc.date_to){cond}",
+        cond = extra_cond!("v.asset_id")
     )
 }
 
 const SCOPE_SELECT: &str = "SELECT s.id, s.folder_id, s.include_subfolders, s.media_types, s.date_from, s.date_to, s.allow_motion, s.share_gps, s.status, \
 s.approved_count, s.approved_at, cu.dsm_account, \
-(SELECT CASE WHEN f.relative_path = '' THEN f.source_key ELSE regexp_replace(f.relative_path, '^.*/', '') END FROM folders f WHERE f.id = s.folder_id) \
+(SELECT CASE WHEN f.relative_path = '' THEN f.source_key ELSE regexp_replace(f.relative_path, '^.*/', '') END FROM folders f WHERE f.id = s.folder_id), \
+s.camera, (SELECT t.name FROM tags t WHERE t.id = s.tag_id) \
 FROM album_scopes s LEFT JOIN users cu ON cu.id = s.created_by";
 
 // ---------------------------------------------------------------- 공통
@@ -181,6 +196,8 @@ pub fn routes() -> Router {
         .route("/api/albums/{aid}", get(album_detail).patch(patch_album).delete(delete_album))
         .route("/api/albums/{aid}/items", get(album_items).post(add_items))
         .route("/api/albums/{aid}/items/remove", post(remove_items))
+        .route("/api/albums/{aid}/cover", axum::routing::put(set_cover))
+        .route("/api/albums/{aid}/pin", axum::routing::put(set_pin))
         .route("/api/albums/{aid}/members", post(invite))
         .route("/api/albums/{aid}/members/candidates", get(invite_candidates))
         .route("/api/albums/{aid}/members/lookup", get(lookup_account))
@@ -285,6 +302,24 @@ async fn list_albums(ctx: Ctx) -> ApiResult {
 }
 
 /// lite: 개수·표지 계산 없이 이름과 역할만 바로 돌려준다.
+/// 대표 사진 한 장: 고른 사진이 지금도 앨범에 있고 보이면 그것, 아니면 가장 최근 것
+async fn cover_row(conn: &Db, p: &[(&'static str, Arg)], chosen: Option<Uuid>, first_sql: &str) -> Result<Option<tokio_postgres::Row>, db::DbError> {
+    let mut p = p.to_vec();
+    p.push(("n", 1i64.into()));
+    if let Some(id) = chosen {
+        let mut q = p.clone();
+        q.push(("cover", id.into()));
+        if let Some(r) = conn.qn1(&items_sql("AND v.asset_id = %(cover)s"), q).await? {
+            return Ok(Some(r));
+        }
+    }
+    conn.qn1(first_sql, p).await
+}
+
+fn cover_json(c: &tokio_postgres::Row) -> J {
+    json!({"id": c.uuid(0).to_string(), "ver": c.v(6).to_json(), "placeholder": ph_url(c.obytes(8))})
+}
+
 pub async fn list_body(st: &AppState, s: &AppSession, lite: bool) -> ApiResult<J> {
     let key = format!("list|{}", s.user_id);
     if let Some(hit) = cget(&key) {
@@ -297,9 +332,9 @@ pub async fn list_body(st: &AppState, s: &AppSession, lite: bool) -> ApiResult<J
             .q(
                 "SELECT al.id, al.name, al.description, m.role, ou.dsm_account, al.updated_at, \
                  (SELECT count(*) FROM album_members x WHERE x.album_id = al.id), \
-                 (SELECT count(*) FROM album_scopes s WHERE s.album_id = al.id AND s.status = 'approved') \
+                 (SELECT count(*) FROM album_scopes s WHERE s.album_id = al.id AND s.status = 'approved'), m.pinned, al.cover_asset_id \
                  FROM albums al JOIN album_members m ON m.album_id = al.id AND m.user_id = %s JOIN users ou ON ou.id = al.owner_id \
-                 ORDER BY al.updated_at DESC, al.id DESC LIMIT %s",
+                 ORDER BY m.pinned DESC, al.updated_at DESC, al.id DESC LIMIT %s",
                 crate::args![s.user_id, MAX_ALBUMS],
             )
             .await?;
@@ -328,13 +363,7 @@ pub async fn list_body(st: &AppState, s: &AppSession, lite: bool) -> ApiResult<J
                 let res = crate::tx!(conn, {
                     conn.exec(&format!("SET LOCAL statement_timeout = {ITEM_TIMEOUT_MS}"), vec![]).await?;
                     let c = conn.qn1(&csql, p.clone()).await?.map(|x| x.i64(0)).unwrap_or(0);
-                    let cv = if c > 0 {
-                        let mut p2 = p.clone();
-                        p2.push(("n", 1i64.into()));
-                        conn.qn1(&isql, p2).await?
-                    } else {
-                        None
-                    };
+                    let cv = if c > 0 { cover_row(&conn, &p, r.ouuid(9), &isql).await? } else { None };
                     Ok((c, cv))
                 });
                 match res {
@@ -354,7 +383,8 @@ pub async fn list_body(st: &AppState, s: &AppSession, lite: bool) -> ApiResult<J
                 "id": r.i64(0), "name": r.s(1), "description": r.v(2).to_json(), "role": role, "owner": r.s(4),
                 "updated_at": iso_z(&r.ts(5)), "members": members, "shared": members > 1, "conditions": r.i64(7),
                 "count": n,
-                "cover": cov.map(|c| json!({"id": c.uuid(0).to_string(), "ver": c.v(6).to_json(), "placeholder": ph_url(c.obytes(8))})),
+                "pinned": r.bool(8),
+                "cover": cov.map(|c| cover_json(&c)),
             }));
         }
     }
@@ -399,6 +429,7 @@ fn scope_json(r: &tokio_postgres::Row, role: &str) -> J {
         "date_from": iso_z_opt(r.ots(4)), "date_to": iso_z_opt(r.ots(5)),
         "allow_motion": r.bool(6), "share_gps": r.bool(7), "status": r.s(8), "approved_count": r.v(9).to_json(),
         "approved_at": iso_z_opt(r.ots(10)), "created_by": r.v(11).to_json(),
+        "camera": r.v(13).to_json(), "tag": if role == "owner" || role == "editor" { r.v(14).to_json() } else { J::Null },
     })
 }
 
@@ -409,8 +440,10 @@ async fn album_detail(Path(aid): Path<String>, ctx: Ctx) -> ApiResult {
     let role = need(&conn, aid, s.user_id, &[]).await?;
     let Some(al) = conn
         .q1(
-            "SELECT al.id, al.name, al.description, ou.dsm_account, al.created_at FROM albums al JOIN users ou ON ou.id = al.owner_id WHERE al.id = %s",
-            crate::args![aid],
+            "SELECT al.id, al.name, al.description, ou.dsm_account, al.created_at, al.cover_asset_id, \
+             COALESCE((SELECT m.pinned FROM album_members m WHERE m.album_id = al.id AND m.user_id = %s), false) \
+             FROM albums al JOIN users ou ON ou.id = al.owner_id WHERE al.id = %s",
+            crate::args![s.user_id, aid],
         )
         .await?
     else {
@@ -429,6 +462,16 @@ async fn album_detail(Path(aid): Path<String>, ctx: Ctx) -> ApiResult {
         .map(|r| json!({"account": r.s(0), "role": r.s(1)}))
         .collect();
     body["participants"] = J::Array(parts);
+    body["pinned"] = json!(al.bool(6));
+    // 고른 대표 사진이 있을 때만 준다 (없으면 화면이 지금처럼 첫 사진을 쓴다)
+    if let Some(cid) = al.ouuid(5) {
+        let mut p = params(&ctx.st, &s, aid, &role);
+        p.push(("n", 1i64.into()));
+        p.push(("cover", cid.into()));
+        if let Some(r) = conn.qn1(&items_sql("AND v.asset_id = %(cover)s"), p).await? {
+            body["cover"] = cover_json(&r);
+        }
+    }
     if role == "owner" || role == "editor" {
         let members: Vec<J> = conn
             .q(
@@ -476,6 +519,40 @@ async fn patch_album(Path(aid): Path<String>, ctx: Ctx, body: Bytes) -> ApiResul
         audit_log(&conn, aid, name.as_deref(), s.user_id, "album.update", json!({"renamed": name.is_some()})).await?;
         Ok(())
     })?;
+    ok(json!({"ok": true}))
+}
+
+/// 대표 사진 고르기 (주인·편집자). 앨범에 보이는 사진만 고를 수 있다.
+async fn set_cover(Path(aid): Path<String>, ctx: Ctx, body: Bytes) -> ApiResult {
+    let aid = id_of(&aid)?;
+    let CoverReq { asset_id } = parse_body(&body)?;
+    write_check(&ctx)?;
+    let conn = ctx.db().await?;
+    let s = ctx.require_session(&conn).await?;
+    let role = need(&conn, aid, s.user_id, &["owner", "editor"]).await?;
+    if let Some(id) = asset_id {
+        let mut p = params(&ctx.st, &s, aid, &role);
+        p.push(("n", 1i64.into()));
+        p.push(("cover", id.into()));
+        if conn.qn1(&items_sql("AND v.asset_id = %(cover)s"), p).await?.is_none() {
+            return Err(nf());
+        }
+    }
+    conn.exec("UPDATE albums SET cover_asset_id = %s WHERE id = %s", crate::args![asset_id, aid]).await?;
+    reset_cache();
+    ok(json!({"ok": true}))
+}
+
+/// 앨범 목록 위에 고정 (계정마다, 보기만 하는 멤버도)
+async fn set_pin(Path(aid): Path<String>, ctx: Ctx, body: Bytes) -> ApiResult {
+    let aid = id_of(&aid)?;
+    let PinReq { pinned } = parse_body(&body)?;
+    write_check(&ctx)?;
+    let conn = ctx.db().await?;
+    let s = ctx.require_session(&conn).await?;
+    need(&conn, aid, s.user_id, &[]).await?;
+    conn.exec("UPDATE album_members SET pinned = %s WHERE album_id = %s AND user_id = %s", crate::args![pinned, aid, s.user_id]).await?;
+    reset_cache();
     ok(json!({"ok": true}))
 }
 
@@ -899,7 +976,7 @@ async fn folder_label(conn: &Db, fid: i64) -> ApiResult<String> {
 
 async fn create_scope(Path(aid): Path<String>, ctx: Ctx, body: Bytes) -> ApiResult {
     let aid = id_of(&aid)?;
-    let ScopeReq { folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps } = parse_body(&body)?;
+    let ScopeReq { folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps, camera, tag } = parse_body(&body)?;
     let folder_id = folder_id.ok_or_else(|| ApiError::unprocessable("folder_id: field required"))?;
     if folder_id < 1 {
         return Err(ApiError::unprocessable("folder_id: out of range"));
@@ -932,6 +1009,16 @@ async fn create_scope(Path(aid): Path<String>, ctx: Ctx, body: Bytes) -> ApiResu
         }
         s
     };
+    let camera = camera.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+    // 태그는 만드는 사람 자신의 것만 쓸 수 있다
+    let tag_id = match tag.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        Some(name) => {
+            let conn = ctx.db().await?;
+            let r = conn.q1("SELECT id FROM tags WHERE user_id = %s AND lower(name) = lower(%s)", crate::args![s.user_id, name]).await?;
+            Some(r.map(|r| r.i64(0)).ok_or_else(|| ApiError::new(400, "unknown tag"))?)
+        }
+        None => None,
+    };
     // 올리는 사람이 그 폴더를 볼 수 없으면 만들 수 없다 (존재 여부도 알리지 않는다)
     if !can_see_folder(&ctx, &s, folder_id).await? {
         return Err(nf());
@@ -940,9 +1027,9 @@ async fn create_scope(Path(aid): Path<String>, ctx: Ctx, body: Bytes) -> ApiResu
     let sid = crate::tx!(conn, {
         let sid = conn
             .q1(
-                "INSERT INTO album_scopes (album_id, folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps, created_by) \
-                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                crate::args![aid, folder_id, include, types.clone(), date_from, date_to, allow_motion, share_gps, s.user_id],
+                "INSERT INTO album_scopes (album_id, folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps, created_by, camera, tag_id) \
+                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                crate::args![aid, folder_id, include, types.clone(), date_from, date_to, allow_motion, share_gps, s.user_id, camera.clone(), tag_id],
             )
             .await?
             .map(|r| r.i64(0))
@@ -968,7 +1055,8 @@ async fn preview(st: &AppState, s: &AppSession, aid: i64, sid: i64) -> ApiResult
         let conn = db::get(&st.pool).await?;
         let Some(r) = conn
             .q1(
-                "SELECT folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps, status FROM album_scopes WHERE id = %s AND album_id = %s",
+                "SELECT folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps, status, camera, tag_id, \
+                 (SELECT t.name FROM tags t WHERE t.id = tag_id) FROM album_scopes WHERE id = %s AND album_id = %s",
                 crate::args![sid, aid],
             )
             .await?
@@ -1010,6 +1098,8 @@ async fn preview(st: &AppState, s: &AppSession, aid: i64, sid: i64) -> ApiResult
         ("pdt", r.ots(4).into()),
         ("pmo", r.bool(5).into()),
         ("pgps", r.bool(6).into()),
+        ("pcam", r.os(8).into()),
+        ("ptag", r.oi64(9).into()),
         ("uid", s.user_id.into()),
         ("stale", stale.into()),
     ];
@@ -1021,7 +1111,7 @@ async fn preview(st: &AppState, s: &AppSession, aid: i64, sid: i64) -> ApiResult
     Ok(json!({
         "scope_id": sid, "status": r.s(7), "folder": label, "images": images, "videos": videos, "total": images + videos,
         "with_gps": c.i64(2), "motion": c.i64(3), "from": iso_z_opt(c.ots(4)), "to": iso_z_opt(c.ots(5)), "folders": c.i64(6),
-        "complete": complete, "include_subfolders": r.bool(1), "allow_motion": r.bool(5), "share_gps": r.bool(6),
+        "complete": complete, "camera": r.os(8), "tag": r.os(10), "include_subfolders": r.bool(1), "allow_motion": r.bool(5), "share_gps": r.bool(6),
     }))
 }
 

@@ -24,7 +24,7 @@ $effect(() => pillSet(alTools));
 // 선택 모드는 공통 모듈(long-press.js)이 맡는다. 앨범에서만 필요한 "앨범에서 빼기"를 ⋮ 메뉴에 끼워 넣는다
 $effect(() => {
   if (!canEdit) return;
-  sh.gxSelExtra = () => [{ label: "앨범에서 빼기", icon: "minus", danger: true, f: (ids, clear) => removeSel(ids, clear) }];
+  sh.gxSelExtra = () => [{ label: "앨범 커버로 설정", icon: "album", f: (ids, clear) => setCover(ids, clear) }, { label: "앨범에서 빼기", icon: "minus", danger: true, f: (ids, clear) => removeSel(ids, clear) }];
   return () => { if (sh.gxSelExtra) sh.gxSelExtra = null; };
 });
 const heroFrom = { current: null };
@@ -210,6 +210,18 @@ const run = (p, okMsg, after) => {
       .catch((e) => toast(axErr(e)))
       .finally(() => setBusy(false));
   };
+const setCover = (ids, clear) => {
+    if (!ids || ids.length !== 1) return toast("대표로 쓸 사진 한 장만 골라 주세요");
+    axApi(`/api/albums/${id}/cover`, "PUT", { asset_id: ids[0] })
+      .then(() => {
+        toast("앨범 커버를 바꿨어요");
+        clear && clear();
+        axMem.list = null;
+        refresh();
+      })
+      .catch((e) => toast(axErr(e)));
+  };
+
 const removeSel = (ids, clear) => {
     if (!ids || !ids.length) return;
     // 한 번에 여러 장이 빠지니 한 번 확인한다 (원본은 그대로이고 다시 담을 수 있다)
@@ -299,14 +311,14 @@ watch(() => [], () => viewerReturn(() => bodyR.current, (ix) => {
 
 
 const scopeText = (s) =>
-    `${s.include_subfolders ? "하위 포함 \xB7 " : ""}${s.media_types.map((t) => (t === "image" ? "사진" : "동영상")).join("\xB7")}${s.date_from || s.date_to ? " \xB7 기간 제한" : ""}${s.allow_motion ? " \xB7 모션 허용" : ""}${s.share_gps ? " \xB7 위치 공유" : ""}`;
+    `${s.include_subfolders ? "하위 포함 \xB7 " : ""}${s.media_types.map((t) => (t === "image" ? "사진" : "동영상")).join("\xB7")}${s.date_from || s.date_to ? " \xB7 기간 제한" : ""}${s.allow_motion ? " \xB7 모션 허용" : ""}${s.share_gps ? " \xB7 위치 공유" : ""}${s.camera ? " \xB7 카메라 " + s.camera : ""}${s.tag ? " \xB7 #" + s.tag : ""}`;
 
 
 const lc2 = $derived(axMem.list &&
       (axMem.list.albums || []).find((a) => String(a.id) === String(id)));
 
 // 사진을 모두 뺀 앨범은 (목록에 남은 옛 대표 사진이 아니라) 대표 사진 없음으로 본다
-const cov = $derived(complete && !next && items.length === 0 ? null : (lc2 && lc2.cover) || items[0] || null);
+const cov = $derived(complete && !next && items.length === 0 ? null : (d && d.cover) || (lc2 && lc2.cover) || items[0] || null);
 
 $effect.pre(() => {
   pzR.current = { prefs, setPrefs, gcols, ccols: prefs.fc || fxAutoC(W0) };
@@ -390,7 +402,35 @@ const C_jp = jp;
                 setPrefs({ ...prefs, view: prefs.view === "list" ? "grid" : "list" });
                 setSheet(null);
               }}><Icon k={prefs.view === "list" ? "grid" : "list"} size={20} /><span
-      class="ax-grow">{prefs.view === "list" ? "격자로 보기" : "목록으로 보기"}</span></button>{#if canEdit}<button
+      class="ax-grow">{prefs.view === "list" ? "격자로 보기" : "목록으로 보기"}</span></button><button
+    type="button"
+    class="ax-row"
+    onclick={() => {
+                const on = !(d && d.pinned);
+                setSheet(null);
+                axApi(`/api/albums/${id}/pin`, "PUT", { pinned: on })
+                  .then(() => {
+                    setD({ ...d, pinned: on });
+                    axMem.list = null;
+                    toast(on ? "앨범 목록 위에 고정했어요" : "고정을 풀었어요");
+                  })
+                  .catch((e) => toast(axErr(e)));
+              }}><Icon k="album" size={20} /><span
+      class="ax-grow">{d && d.pinned ? "고정 해제" : "목록 위에 고정"}</span></button>{#if canEdit && d && d.cover}<button
+    type="button"
+    class="ax-row"
+    onclick={() => {
+                setSheet(null);
+                axApi(`/api/albums/${id}/cover`, "PUT", { asset_id: null })
+                  .then(() => {
+                    setD({ ...d, cover: null });
+                    axMem.list = null;
+                    toast("커버를 자동으로 되돌렸어요");
+                    refresh();
+                  })
+                  .catch((e) => toast(axErr(e)));
+              }}><Icon k="album" size={20} /><span
+      class="ax-grow">커버 자동으로</span></button>{/if}{#if canEdit}<button
     type="button"
     class="ax-row"
     onclick={() => {

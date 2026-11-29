@@ -832,16 +832,16 @@ pub async fn info_with(ctx: &Ctx, asset_id: &str, acc: Access) -> ApiResult {
     let albums: Vec<J> = match ctx.db().await {
         Ok(conn) => conn
             .qn(
-                "WITH RECURSIVE sc AS (SELECT s.id, s.album_id, s.folder_id, s.include_subfolders, s.media_types, s.date_from, s.date_to FROM album_scopes s \
+                concat!("WITH RECURSIVE sc AS (SELECT s.id, s.album_id, s.folder_id, s.include_subfolders, s.media_types, s.date_from, s.date_to, s.camera, s.tag_id FROM album_scopes s \
                  JOIN album_members m ON m.album_id = s.album_id AND m.user_id = %(uid)s WHERE s.status = 'approved'), \
                  sub(scope_id, id) AS (SELECT id, folder_id FROM sc UNION ALL SELECT u.scope_id, f.id FROM sub u \
                  JOIN sc ON sc.id = u.scope_id AND sc.include_subfolders JOIN folders f ON f.parent_id = u.id AND f.missing_at IS NULL) \
                  SELECT al.id, al.name FROM albums al JOIN album_members m ON m.album_id = al.id AND m.user_id = %(uid)s \
                  WHERE EXISTS (SELECT 1 FROM album_assets x WHERE x.album_id = al.id AND x.asset_id = %(aid)s AND x.reason = 'manual') \
                  OR (EXISTS (SELECT 1 FROM sub JOIN sc ON sc.id = sub.scope_id WHERE sc.album_id = al.id AND sub.id = %(fid)s AND %(mt)s = ANY(sc.media_types) \
-                 AND (sc.date_from IS NULL OR %(t)s >= sc.date_from) AND (sc.date_to IS NULL OR %(t)s < sc.date_to)) \
+                 AND (sc.date_from IS NULL OR %(t)s >= sc.date_from) AND (sc.date_to IS NULL OR %(t)s < sc.date_to)", super::albums::extra_cond!("%(aid)s::uuid"), ") \
                  AND NOT EXISTS (SELECT 1 FROM album_assets e WHERE e.album_id = al.id AND e.asset_id = %(aid)s AND e.reason = 'excluded')) \
-                 ORDER BY al.name LIMIT 20",
+                 ORDER BY al.name LIMIT 20"),
                 vec![
                     ("uid", session.user_id.into()),
                     ("aid", id.into()),

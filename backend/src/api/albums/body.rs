@@ -127,6 +127,22 @@ pub(super) struct ScopeReq {
     pub(super) allow_motion: Option<bool>,
     #[serde(default, deserialize_with = "lenient_bool")]
     pub(super) share_gps: Option<bool>,
+    #[serde(default, deserialize_with = "opt_str_max::<_, 200>")]
+    pub(super) camera: Option<String>,
+    #[serde(default, deserialize_with = "opt_str_max::<_, 100>")]
+    pub(super) tag: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct CoverReq {
+    /// 없으면(null) 대표 사진을 자동(가장 최근)으로 되돌린다
+    #[serde(default)]
+    pub(super) asset_id: Option<Uuid>,
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct PinReq {
+    pub(super) pinned: bool,
 }
 
 #[derive(Deserialize)]
@@ -268,7 +284,7 @@ mod body_tests {
         Ok((folder_id, include, types_in, date_from, date_to, allow_motion, share_gps))
     }
     fn new_scope(b: &[u8]) -> ApiResult<Scope> {
-        let ScopeReq { folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps } = parse_body(b)?;
+        let ScopeReq { folder_id, include_subfolders, media_types, date_from, date_to, allow_motion, share_gps, .. } = parse_body(b)?;
         let folder_id = folder_id.ok_or_else(|| ApiError::unprocessable("folder_id: field required"))?;
         if folder_id < 1 {
             return Err(ApiError::unprocessable("folder_id: out of range"));
