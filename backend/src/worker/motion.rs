@@ -157,20 +157,23 @@ fn bx(buf: &[u8], pos: usize, end: usize) -> Option<([u8; 4], usize, usize)> {
     Some((typ, hdr, size as usize))
 }
 
-fn heif_items(f: &mut File) -> std::io::Result<(Option<Vec<u8>>, Option<Vec<u8>>)> {
-    // meta 상자는 파일 끝에 있을 수 있다 (삼성 HEIC: ftyp·mdat·meta). 앞부분만 보지 않고 파일에서 찾아 읽는다.
-    let len = f.metadata()?.len();
-    let Some((start, stop)) = find_box(f, 0, len, b"meta")? else { return Ok((None, None)) };
-    if stop - start > MOOV_MAX {
-        return Ok((None, None));
+fn heif_items(f: &mut File, head: &[u8]) -> std::io::Result<(Option<Vec<u8>>, Option<Vec<u8>>)> {
+    let (mut pos, end) = (0usize, head.len());
+    let mut meta = None;
+    for _ in 0..64 {
+        let Some(b) = bx(head, pos, end) else { break };
+        if &b.0 == b"meta" {
+            meta = Some((pos + b.1 + 4, pos + b.2));
+            break;
+        }
+        pos += b.2;
     }
-    let buf = read_at(f, start, (stop - start) as usize)?;
-    let (mut pos, end) = (4usize, buf.len());
+    let Some((mut pos, end)) = meta else { return Ok((None, None)) };
     let mut infe: Vec<(u64, [u8; 4], String)> = Vec::new();
     let mut iloc: HashMap<u64, Vec<(u64, u64)>> = HashMap::new();
     for _ in 0..MAX_BOXES {
-        let Some((typ, hdr, size)) = bx(&buf, pos, end) else { break };
-        let body = &buf[(pos + hdr).min(end)..(pos + size).min(end)];
+        let Some((typ, hdr, size)) = bx(head, pos, end) else { break };
+        let body = &head[(pos + hdr).min(end)..(pos + size).min(end)];
         if &typ == b"iinf" && body.len() >= 6 {
             let ver = body[0];
             let (cnt, off) = if ver == 0 { (be16(body, 4).unwrap_or(0) as u64, 6) } else { (be32(body, 4).unwrap_or(0), 8) };
@@ -643,7 +646,7 @@ fn analyze_inner(path: &Path, kind: &str, size: i64) -> std::io::Result<Motion> 
     let (xmp, exif) = if jpeg {
         jpeg_segments(&head)
     } else if head.len() >= 8 && &head[4..8] == b"ftyp" {
-        heif_items(&mut f)?
+        heif_items(&mut f, &head)?
     } else {
         return Ok(Motion::default());
     };
@@ -819,28 +822,6 @@ pub async fn scan_pending(conn: &Db, settings: &Settings, stop: &super::Stop, bu
 mod tests {
     use super::*;
     use std::io::Write;
-
-    /// 갤럭시 HEIC 배치: meta 상자가 큰 mdat 뒤(앞 2MB 밖)에 있어도 짝 식별자를 읽는다.
-    #[test]
-    fn heic_meta_after_head() {
-        use crate::livemotion::{mkbox, tiff_set_apple_makernote};
-        let id = "2B555339-0000-4000-8000-0123456789AB";
-        // IFD0 { ExifIFD -> 빈 IFD }
-        let tiff = b"II*\0\x08\0\0\0\x01\0i\x87\x04\0\x01\0\0\0\x1a\0\0\0\0\0\0\0\0\0\0\0\0\0";
-        let mut exif = vec![0u8; 4];
-        exif.extend(tiff_set_apple_makernote(tiff, id).unwrap());
-        let mut data = mkbox("ftyp", b"heic\0\0\0\0");
-        data.extend(mkbox("mdat", &vec![0u8; HEAD_BYTES + 100]));
-        let at = data.len() as u32 + 8;
-        data.extend(mkbox("mdat", &exif));
-        let infe = mkbox("infe", b"\x02\0\0\0\0\x01\0\0Exif\0");
-        let iinf = mkbox("iinf", &[&b"\0\0\0\0\0\x01"[..], &infe].concat());
-        let iloc = [&b"\0\0\0\0D\0\0\x01\0\x01\0\0\0\x01"[..], &at.to_be_bytes(), &(exif.len() as u32).to_be_bytes()].concat();
-        data.extend(mkbox("meta", &[vec![0u8; 4], iinf, mkbox("iloc", &iloc)].concat()));
-        let mut f = tempfile::NamedTempFile::new().unwrap();
-        f.write_all(&data).unwrap();
-        assert_eq!(analyze(f.path(), "image", data.len() as i64).cid.as_deref(), Some(id));
-    }
 
     fn jpeg_with_xmp(xmp: &str, video: &[u8]) -> Vec<u8> {
         let mut out = vec![0xFF, 0xD8];

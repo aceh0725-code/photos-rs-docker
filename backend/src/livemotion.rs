@@ -683,7 +683,7 @@ pub fn samsungize_mp4(mp4: &[u8], model: &str) -> R<Vec<u8>> {
 
 // ---------------------------------------------------------------- 갤럭시 -> 아이폰
 
-pub(crate) fn tiff_set_apple_makernote(tiff: &[u8], ident: &str) -> R<Vec<u8>> {
+fn tiff_set_apple_makernote(tiff: &[u8], ident: &str) -> R<Vec<u8>> {
     let big = match tiff.get(..2) {
         Some(b"MM") => true,
         Some(b"II") => false,
