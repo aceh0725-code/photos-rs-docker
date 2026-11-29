@@ -11,6 +11,7 @@ name: photos-rs
 # 특정 버전에 고정하려면 .env 에 PHOTOS_RS_TAG=v0.82.9 처럼 적는다.
 x-backend: &backend
   image: ghcr.io/aceh0725-code/photos-rs-docker:${PHOTOS_RS_TAG:-latest}
+  pull_policy: always  # 컨테이너를 만들 때마다 새 이미지가 있는지 확인해 받는다 (ghcr.io 에 접속하지 못하면 시작이 실패할 수 있다)
   environment: &backend-env
     # 계정 방식 (기본 hybrid). hybrid = 앱 계정 + "Synology 계정으로 로그인". dsm = 시놀로지 계정만 (0.73.0 까지의 방식, 앱 폴더를 쓰지 않는다).
     # 시놀로지 없이 쓰는 local 은 덧붙임 파일 docker-compose.local.yml 이 정한다 (INSTALL.txt "계정과 앱 폴더")
