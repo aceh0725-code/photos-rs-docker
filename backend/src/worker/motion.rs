@@ -824,7 +824,7 @@ mod tests {
     #[test]
     fn heic_meta_after_head() {
         use crate::livemotion::{mkbox, tiff_set_apple_makernote};
-        let id = "2B555339-0000-4000-8000-0123456789AB";
+        let id = "00000000-1111-4000-8000-0123456789AB";
         // IFD0 { ExifIFD -> 빈 IFD }
         let tiff = b"II*\0\x08\0\0\0\x01\0i\x87\x04\0\x01\0\0\0\x1a\0\0\0\0\0\0\0\0\0\0\0\0\0";
         let mut exif = vec![0u8; 4];

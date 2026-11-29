@@ -255,6 +255,14 @@ fn io_err(e: std::io::Error) -> JobErr {
     }
 }
 
+/// 라이브 포토로 바꾼 갤럭시 사진은 파일에 Make=Apple 로 적혀 있다. 화면·카메라 필터는 삼성으로 둔다.
+fn still_make(make: Option<String>, model: Option<String>) -> Option<String> {
+    match (make.as_deref(), model.as_deref()) {
+        (Some("Apple"), Some(m)) if crate::livemotion::is_galaxy_model(m) => Some("samsung".into()),
+        _ => make,
+    }
+}
+
 pub fn extract_image(path: &Path, default_tz: &Tz) -> Result<Meta, JobErr> {
     let (mut w, mut h, mime, is_heif) = probe_image(path)?;
     let ex = Ex::read(path);
@@ -277,7 +285,7 @@ pub fn extract_image(path: &Path, default_tz: &Tz) -> Result<Meta, JobErr> {
         height: int4(Some(h as i64)),
         orientation,
         capture_time: ctime,
-        camera_make: text(ex.s(exif::Tag::Make)),
+        camera_make: still_make(text(ex.s(exif::Tag::Make)), text(ex.s(exif::Tag::Model))),
         camera_model: text(ex.s(exif::Tag::Model)),
         lens_model: text(ex.s(exif::Tag::LensModel)),
         iso: int4(ex.int(exif::Tag::PhotographicSensitivity)),

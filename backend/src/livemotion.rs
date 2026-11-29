@@ -303,6 +303,19 @@ pub struct ExifInfo {
     pub ok: bool,
 }
 
+/// 한 덩어리로 놓인 Exif 항목의 TIFF 부분 위치
+fn exif_tiff_range(heic: &[u8]) -> Option<std::ops::Range<usize>> {
+    let tops = parse_boxes(heic, 0, None).ok()?;
+    let m = Meta::new(heic, tops.iter().find(|t| t.typ == "meta")?).ok()?;
+    let id = m.infe().ok()?.into_iter().find(|x| x.typ == "Exif")?.id;
+    let it = m.iloc().ok()?.items.into_iter().find(|x| x.id == id)?;
+    let (0, [(_, off, len)]) = (it.cm, it.ext.as_slice()) else { return None };
+    let start = usize::try_from(it.base + off).ok()?;
+    let end = start.checked_add(*len as usize)?.min(heic.len());
+    let tiff = start + 4 + be32(heic, start).ok()? as usize;
+    (tiff < end).then_some(tiff..end)
+}
+
 fn heic_exif_tiff(heic: &[u8]) -> R<Vec<u8>> {
     let tops = parse_boxes(heic, 0, None)?;
     let mt = tops.iter().find(|t| t.typ == "meta").ok_or_else(|| ConvertError("meta 없음".into()))?;
@@ -497,7 +510,7 @@ pub fn mp4_to_mov(mp4: &[u8], ident: &str, info: &ExifInfo, still_us: Option<i64
         Some(s) => s,
         None => duration_us(mp4)? / 2,
     };
-    add_still_image_time(&mov, still)
+    add_still_image_time(&meta_to_moov(&mov)?, still)
 }
 
 pub fn duration_us(mp4: &[u8]) -> R<i64> {
@@ -566,6 +579,38 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
         v.extend_from_slice(p);
     }
     v
+}
+
+/// ffmpeg 는 키 정보를 moov/udta/meta 에 쓴다. 아이폰 원본처럼 moov/meta 로 옮긴다
+/// (Synology Photos 는 udta 안의 것을 라이브 포토 정보로 보지 않았다). moov 가 끝에 있어 영상 위치는 그대로다.
+fn meta_to_moov(mov: &[u8]) -> R<Vec<u8>> {
+    let tops = parse_boxes(mov, 0, None)?;
+    let Some(moov) = tops.last().filter(|t| t.typ == "moov") else { return ce("moov 가 끝에 없어요") };
+    let (mut meta, mut rest) = (Vec::new(), Vec::new());
+    for k in parse_boxes(mov, moov.off + moov.hdr, Some(moov.off + moov.size))? {
+        if k.typ != "udta" {
+            rest.extend_from_slice(&mov[k.off..k.off + k.size]);
+            continue;
+        }
+        let mut udta = Vec::new();
+        for u in parse_boxes(mov, k.off + k.hdr, Some(k.off + k.size))? {
+            let body = &mov[u.off + u.hdr..u.off + u.size];
+            // MP4 식 meta 는 앞에 버전·플래그 4바이트가 있다. QuickTime 식에는 없다.
+            if u.typ == "meta" && body.starts_with(&[0; 4]) {
+                meta = mkbox("meta", &body[4..]);
+            } else {
+                udta.extend_from_slice(&mov[u.off..u.off + u.size]);
+            }
+        }
+        rest.extend_from_slice(&mkbox("udta", &udta));
+    }
+    if meta.is_empty() {
+        return ce("MOV 에 키 정보가 없어요");
+    }
+    // mvhd 바로 뒤
+    let first = parse_boxes(&rest, 0, None)?.first().map_or(0, |b| b.size);
+    let body = cat(&[&rest[..first], &meta, &rest[first..]]);
+    Ok(cat(&[&mov[..moov.off], &mkbox("moov", &body)]))
 }
 
 pub fn add_still_image_time(mov: &[u8], still_us: i64) -> R<Vec<u8>> {
@@ -758,6 +803,50 @@ pub(crate) fn tiff_set_apple_makernote(tiff: &[u8], ident: &str) -> R<Vec<u8>> {
     Ok(out)
 }
 
+/// 영상을 떼어 낸 사진에서 모션 포토 표식을 같은 길이의 공백으로 지운다 (항목 위치가 안 바뀐다).
+/// 표식이 남으면 다른 앱이 없는 영상을 재생하려 한다.
+fn strip_motion_xmp(b: &mut [u8]) {
+    let attr = regex::bytes::Regex::new(r#"GCamera:MotionPhoto\w*="[^"]*""#).expect("regex");
+    let li = regex::bytes::Regex::new(r"(?s-u)<rdf:li\b.*?</rdf:li>").expect("regex");
+    let mut cut: Vec<_> = attr.find_iter(b).map(|m| m.range()).collect();
+    cut.extend(li.find_iter(b).filter(|m| find_bytes(m.as_bytes(), b"video/mp4").is_some()).map(|m| m.range()));
+    for r in cut {
+        b[r].fill(b' ');
+    }
+}
+
+/// IFD0 의 Make 가 `from` 이면 같은 자리에 `to` 를 쓴다. 자리가 모자라면 그대로 둔다.
+fn tiff_swap_make(tiff: &mut [u8], from: &str, to: &str) {
+    let big = tiff.starts_with(b"MM");
+    let num = |t: &[u8], o: usize, n: usize| -> Option<usize> {
+        let s = t.get(o..o + n)?;
+        let f = |a: usize, x: &u8| (a << 8) | *x as usize;
+        Some(if big { s.iter().fold(0, f) } else { s.iter().rev().fold(0, f) })
+    };
+    let Some(ifd0) = num(tiff, 4, 4) else { return };
+    for i in 0..num(tiff, ifd0, 2).unwrap_or(0) {
+        let e = ifd0 + 2 + 12 * i;
+        if num(tiff, e, 2) != Some(0x010F) {
+            continue;
+        }
+        let (Some(n), Some(off)) = (num(tiff, e + 4, 4), num(tiff, e + 8, 4)) else { return };
+        if n <= 4 || n <= to.len() {
+            return;
+        }
+        let Some(v) = tiff.get_mut(off..off + n) else { return };
+        if v.split(|c| *c == 0).next() == Some(from.as_bytes()) {
+            v.fill(0);
+            v[..to.len()].copy_from_slice(to.as_bytes());
+        }
+        return;
+    }
+}
+
+/// 갤럭시에서 찍은 사진인지 (라이브 포토로 바꾸면 Make 만 Apple 이 된다)
+pub(crate) fn is_galaxy_model(model: &str) -> bool {
+    model.starts_with("Galaxy") || model.starts_with("SM-")
+}
+
 /// 갤럭시 모션 포토 HEIC -> (아이폰용 HEIC, MOV, 식별자)
 pub fn galaxy_to_live(heic: &[u8]) -> R<(Vec<u8>, Vec<u8>, String)> {
     let Some((photo, mp4)) = read_galaxy(heic)? else { return ce("모션 포토가 아니에요") };
@@ -775,8 +864,12 @@ pub fn galaxy_to_live(heic: &[u8]) -> R<(Vec<u8>, Vec<u8>, String)> {
     let toff = be32(&raw, 0)? as usize;
     let tiff = raw.get(4 + toff..).ok_or_else(|| ConvertError("Exif 짧음".into()))?;
     let new_tiff = tiff_set_apple_makernote(tiff, &ident)?;
+    let mut new_tiff = new_tiff;
+    // Synology Photos 는 제조사가 Apple 인 사진만 같은 이름의 MOV 와 라이브 포토로 묶었다.
+    tiff_swap_make(&mut new_tiff, "samsung", "Apple");
     let new_raw = cat(&[&(toff as u32).to_be_bytes(), &raw[4..4 + toff], &new_tiff]);
     let mut out = photo.clone();
+    strip_motion_xmp(&mut out);
     out.extend_from_slice(&u32b(new_raw.len() as u32 + 8));
     out.extend_from_slice(b"mdat");
     let new_off = out.len();
@@ -931,6 +1024,14 @@ pub fn live_to_galaxy(heic: &[u8], mov: &[u8], still_us: Option<i64>, mp4_in: Op
             }
         }
     };
+    // 라이브 포토로 바꾸며 Apple 로 적었던 갤럭시 사진은 제조사를 되돌린다.
+    let mut heic = heic.to_vec();
+    if is_galaxy_model(&exif_info(&heic).model) {
+        if let Some(r) = exif_tiff_range(&heic) {
+            tiff_swap_make(&mut heic[r], "Apple", "samsung");
+        }
+    }
+    let heic = &heic[..];
     let tops = parse_boxes(heic, 0, None)?;
     let mt = tops.iter().find(|t| t.typ == "meta").ok_or_else(|| ConvertError("meta 없음".into()))?.clone();
     let (mo, ms, mh) = (mt.off, mt.size, mt.hdr);
@@ -1057,4 +1158,42 @@ pub fn fix_motion_offset(heic: &[u8]) -> R<Vec<u8>> {
     out[j + 20..j + 24].copy_from_slice(&((mp.off + mp.hdr) as u32).to_be_bytes());
     out[j + 24..j + 28].copy_from_slice(&((mp.size - mp.hdr) as u32).to_be_bytes());
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_still_has_no_motion_marks() {
+        let x = br#"<d GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" k="v"><rdf:li a="1"><Item:Mime="image/heic"/></rdf:li><rdf:li a="2"><Item:Mime="video/mp4"/></rdf:li></d>"#;
+        let mut b = x.to_vec();
+        strip_motion_xmp(&mut b);
+        let s = String::from_utf8(b).unwrap();
+        assert_eq!(s.len(), x.len());
+        assert!(!s.contains("MotionPhoto") && !s.contains("video/mp4"));
+        assert!(s.contains("image/heic") && s.contains(r#"k="v""#));
+    }
+
+    #[test]
+    fn make_swaps_both_ways_in_place() {
+        // II TIFF: IFD0 에 Make(ASCII 8) 하나
+        let mut t = b"II\x2a\0\x08\0\0\0\x01\0\x0f\x01\x02\0\x08\0\0\0\x1a\0\0\0\0\0\0\0samsung\0".to_vec();
+        let orig = t.clone();
+        tiff_swap_make(&mut t, "samsung", "Apple");
+        assert_eq!(&t[26..], b"Apple\0\0\0");
+        tiff_swap_make(&mut t, "samsung", "Apple"); // 이미 Apple 이면 그대로
+        tiff_swap_make(&mut t, "Apple", "samsung");
+        assert_eq!(t, orig);
+    }
+
+    #[test]
+    fn mov_keys_move_to_moov() {
+        let keys = cat(&[&mkbox("hdlr", b"h"), &mkbox("keys", b"k")]);
+        let udta = mkbox("udta", &cat(&[&mkbox("meta", &cat(&[&[0u8; 4], &keys])), &mkbox("loci", b"l")]));
+        let head = cat(&[&mkbox("ftyp", b"qt  "), &mkbox("mdat", b"data")]);
+        let mov = cat(&[&head, &mkbox("moov", &cat(&[&mkbox("mvhd", b"v"), &udta]))]);
+        let moved = cat(&[&mkbox("mvhd", b"v"), &mkbox("meta", &keys), &mkbox("udta", &mkbox("loci", b"l"))]);
+        assert_eq!(meta_to_moov(&mov).unwrap(), cat(&[&head, &mkbox("moov", &moved)]));
+    }
 }
