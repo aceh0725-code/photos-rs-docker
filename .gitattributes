@@ -1,0 +1,11 @@
+# 줄바꿈은 LF 로 고정 (NAS 의 Docker 가 .sh 를 그대로 실행한다)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.pbf binary
+*.pmtiles binary

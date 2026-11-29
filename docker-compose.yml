@@ -1,0 +1,196 @@
+# NAS 설치용. 이 폴더에서 'docker compose up -d' 로 실행합니다. DB 비밀번호·세션 비밀값은 이 파일에 없고, 처음 실행할 때 NAS 마다 무작위로 만들어져 ./secrets 에 저장됩니다.
+# 프로젝트 이름: 컨테이너는 photos-rs-db-1 / photos-rs-worker-1 / photos-rs-api-1, 네트워크는 photos-rs_default 가 된다.
+# 예전 FastAPI 판(프로젝트 이름 photos)과 같이 띄워도 서로 덮어쓰지 않는다. 바꾸려면 .env 에 COMPOSE_PROJECT_NAME=...
+name: photos-rs
+# 사진 앱: db, worker, api 세 개. 백엔드는 Rust 실행 파일 하나(photos)이고 api 와 worker 가 같은 이미지를 쓴다.
+# - worker: 색인·썸네일·동영상 작업, 폴더 감시, 주기 작업, 그리고 원본 전달(media, 내부 포트 8081)까지 한 프로세스에서 한다.
+#   (예전의 media·watcher·migrate·derivatives-init 컨테이너는 모두 worker/api 안으로 합쳤다)
+# - DB 마이그레이션은 api/worker 가 시작할 때 각자 적용한다 (동시에 시작해도 한 번만 적용된다).
+# 앱 데이터는 이 폴더 안에 둔다: ./pgdata (DB), ./derivatives (미리보기 이미지), ./library (앱 폴더: 앱 계정의 사진과 업로드한 사진). 이 폴더를 지우면 함께 지워진다.
+# 이미지는 GitHub Actions 가 만들어 ghcr.io 에 올린 것을 받는다 (NAS 에서 빌드하지 않는다). api 와 worker 가 같은 이미지를 쓴다.
+# 특정 버전에 고정하려면 .env 에 PHOTOS_RS_TAG=v0.82.9 처럼 적는다.
+x-backend: &backend
+  image: ghcr.io/aceh0725-code/photos-rs-docker:${PHOTOS_RS_TAG:-latest}
+  environment: &backend-env
+    # 계정 방식 (기본 hybrid). hybrid = 앱 계정 + "Synology 계정으로 로그인". dsm = 시놀로지 계정만 (0.73.0 까지의 방식, 앱 폴더를 쓰지 않는다).
+    # 시놀로지 없이 쓰는 local 은 덧붙임 파일 docker-compose.local.yml 이 정한다 (INSTALL.txt "계정과 앱 폴더")
+    AUTH_MODE: ${AUTH_MODE:-hybrid}
+    # 0 이면 사진 삭제를 모두 끈다 (사진 폴더를 :ro 로 붙여도 삭제는 DSM 쓰기 권한이 있으면 된다. 끄려면 이 값을 0 으로)
+    DELETE_ENABLED: ${DELETE_ENABLED:-1}
+    # 앱 폴더(이 폴더 안의 ./library)가 컨테이너 안에서 보이는 자리. 아래 <아이디> 폴더(개인 폴더만)를 쓴다. 업로드 기본 위치다.
+    LIBRARY_ROOT: /mnt/lib
+    DATABASE_URL: postgresql://photos@db:5432/photos   # 비밀번호는 여기에 없다: 앱이 POSTGRES_PASSWORD_FILE(./secrets/postgres_password)에서 읽어 붙인다
+    POSTGRES_PASSWORD_FILE: /app-secrets/postgres_password
+    # 촬영 당시 날씨·지형 고도를 worker 가 Open-Meteo 에서 받는다 (0 이면 외부 요청이 없다). 보내는 값: 0.1°(날씨)·0.001°(고도)로 줄인 좌표와 날짜뿐.
+    ENV_ENABLED: ${ENV_ENABLED:-1}
+    # ffmpeg 동시 실행 수. api(라이브 사진 변환)와 worker(동영상 프레임·클립)가 파생 폴더의 잠금 파일(.locks)로 이 수를 함께 나눠 쓴다
+    FFMPEG_PARALLEL: ${FFMPEG_PARALLEL:-1}
+    # 0.57.2: 화면 요청(라이브 사진 변환, 화면이 기다리는 동영상 썸네일)용으로 따로 남겨 두는 ffmpeg 자리. 배경 클립이 돌고 있어도 줄 서지 않는다 (0 이면 없음)
+    FFMPEG_INTERACTIVE_RESERVE: ${FFMPEG_INTERACTIVE_RESERVE:-1}
+    # 1 이면 잠금 파일을 못 쓸 때 ffmpeg 를 돌리지 않는다 (기본 0: 컨테이너 안에서만 세고 로그·진단에 경고)
+    FFMPEG_LOCK_STRICT: ${FFMPEG_LOCK_STRICT:-0}
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+
+# worker 가 사진 폴더(읽기 전용 마운트)를 읽는 데 쓰는 설정.
+# NAS_UID/NAS_GID 를 NAS 전용 읽기 계정으로 지정하면 그 계정의 권한으로만 읽는다 (docs/architecture.md §3.1).
+# 0(root)으로 지정하면 파일 권한 검사를 건너뛰는 DAC_OVERRIDE 만 허용된다: 마운트가 읽기 전용이라 원본은 바꿀 수 없다.
+x-nas-reader: &nas-reader
+  user: "${NAS_UID:-0}:${NAS_GID:-0}"
+  cap_add: [DAC_OVERRIDE]
+  volumes:
+    - ${NAS_PHOTO_DIR:-/volume1/photo}:/mnt/nas/photo:ro
+    # 사용자 홈 폴더 전체. 앱은 사용자마다 <계정>/Photos 아래만 읽는다 (NAS_SOURCES 에 homes 소스가 있을 때).
+    - ${NAS_HOMES_DIR:-/volume1/homes}:/mnt/nas/homes:ro
+    - ./secrets:/app-secrets:ro   # DB 비밀번호 파일. worker 는 아래에 따로 적는다
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
+    # 메모리가 작은 NAS 에서도 돌도록 보수적으로 설정한다.
+    # synchronous_commit=off: 쓸 때마다 디스크에 완전히 기록될 때까지 기다리지 않는다 (느린 NAS 디스크에서 로그인/목록이 수 초씩 막혔다).
+    # 전원이 갑자기 꺼지면 마지막 1초 안팎의 기록(작업 큐, 판정 캐시)만 잃고 DB 가 깨지지는 않는다.
+    mem_limit: ${DB_MEM_LIMIT:-768m}   # 0.57.0: 4GB NAS 에서 DSM 몫을 남긴다 (shared_buffers 128MB + 연결당 work_mem 4MB)
+    pids_limit: 256
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=40", "-c", "work_mem=4MB",
+              "-c", "synchronous_commit=off", "-c", "wal_writer_delay=500ms",
+              "-c", "checkpoint_timeout=30min", "-c", "max_wal_size=2GB", "-c", "checkpoint_completion_target=0.9",
+              # 병렬 쿼리 작업자를 끈다: 작은 NAS 에서는 한 쿼리가 CPU 를 여럿 잡아 다른 요청이 같이 느려지고, 시간 제한으로 취소될 때 작업자가 계속 생겼다 사라졌다 (로그에 수백 건).
+              "-c", "max_parallel_workers_per_gather=0"]
+    # 비밀번호: tools/db-entrypoint.sh 가 처음 시작할 때 무작위 값을 만들어 ./secrets/postgres_password 에 둔다 (예전 설치는 기존 DB 의 비밀번호를 그 값으로 한 번 바꾼다).
+    entrypoint: ["sh", "/db-entrypoint.sh"]
+    environment:
+      POSTGRES_USER: photos
+      POSTGRES_DB: photos
+      SECRET_FILE_GID: ${API_GID:-10002}   # 비밀번호 파일을 0640 + 이 그룹으로 둔다 (api 만 읽는다. worker 는 group_add 로 같은 그룹)
+    volumes:
+      - ./tools/db-entrypoint.sh:/db-entrypoint.sh:ro
+      - ./secrets:/app-secrets   # db 컨테이너만 쓴다 (비밀번호 파일 생성). 다른 컨테이너는 읽기 전용
+      # 이 폴더(photos) 안의 pgdata 에 둔다: 프로젝트 폴더를 지우면 DB 도 함께 지워진다.
+      # (Synology 공유 폴더의 ACL 때문에 PostgreSQL 이 시작하지 못하면 INSTALL.txt 의 "문제가 생기면" 을 본다)
+      - ./pgdata:/var/lib/postgresql/data
+    # 상태 확인(healthcheck)은 두지 않는다: Docker 는 검사할 때마다 컨테이너 상태 파일을 디스크(/volume1/@docker)에 써서 NAS 디스크가 잠들지 못한다.
+    # 멈추면 restart 가 다시 띄우고, api·worker 는 db 가 준비될 때까지 스스로 기다린다(최대 약 10분).
+    # ports 를 공개하지 않는다 (내부 네트워크 전용)
+
+  worker:
+    <<: [*backend, *nas-reader]
+    # CPU 를 나눠 쓸 때 우선순위를 낮춘다 (기본 1024). DSM 과 다른 앱이 바쁘면 그쪽이 먼저 쓴다.
+    # (CPU 개수 제한 `cpus` 는 Synology 커널에서 지원하지 않을 수 있어 쓰지 않는다)
+    cpu_shares: ${WORKER_CPU_SHARES:-256}
+    command: ["photos", "worker"]
+    group_add: ["${API_GID:-10002}"]   # 비밀값 파일(0640, 그룹 API_GID)을 읽고 그룹을 맞추기 위해 (CAP_CHOWN 없이 가능)
+    mem_limit: ${WORKER_MEM_LIMIT:-1g}   # 0.57.2: 사진 디코딩과 ffmpeg(4K HEVC 한 번에 340~510MB)를 같은 어림 예산(DERIVE_MEM_MB)으로 센다. 클라우드 VM 최악 조합 측정 최고 650MB (NAS 미검증)
+    pids_limit: 512
+    # 공개 포트는 없다. api 만 내부 네트워크로 8081(원본 전달)에 접속한다:
+    # api 가 권한을 확인한 뒤 서명한 30초짜리 요청만 받으며, 경로를 받지 않고 색인된 파일만 GET/HEAD 로 전달한다.
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      DERIVATIVE_ROOT: /app-data/derivatives
+      NAS_SOURCES: ${NAS_SOURCES:-photo:shared:/mnt/nas/photo=/photo,homes:homes:/mnt/nas/homes=/homes}
+      SECRET_FILE_GID: ${API_GID:-10002}
+      LIBRARY_PREP_DIR: /app-library   # 처음 시작할 때 앱 폴더를 쓸 수 있게 준비한다 (AUTH_MODE=dsm 이면 하지 않는다)
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Seoul}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-3}
+      # 사진을 풀 때 쓸 메모리 "어림 예산"(MB). 실제 사용량 상한이 아니라, 사진마다 어림한 디코딩 메모리의 동시 합을 이 안으로 맞춘다
+      DERIVE_MEM_MB: ${DERIVE_MEM_MB:-384}
+      DERIVE_RESERVE_MB: ${DERIVE_RESERVE_MB:-96}   # 그중 화면이 기다리는 썸네일 몫 (배경 작업은 쓰지 않는다)
+      DERIVE_MAX_SINGLE_MB: ${DERIVE_MAX_SINGLE_MB:-640}   # 한 장의 어림이 이보다 크면 풀지 않는다 (too_large_for_memory). 예산보다 크고 이보다 작으면 혼자 돈다
+      LIVE_MAX_MB: ${LIVE_MAX_MB:-64}   # 라이브포토 변환(갤럭시/아이폰/PC 내려받기)에서 메모리로 읽는 파일 한 개의 최대 크기(MB). 넘으면 변환 대신 원본 그대로
+      WORKER_STABLE_SECONDS: ${WORKER_STABLE_SECONDS:-5}
+      WATCH_DEBOUNCE_SECONDS: ${WATCH_DEBOUNCE_SECONDS:-3}
+      # 폴더 대조: 시작할 때 한 번 + 폴더 감시(inotify) + 화면에서 당겨 새로고침할 때만. 0 보다 크게 주면 예전처럼 주기적으로도 한다 (디스크가 깨어남)
+      INDEX_INCREMENTAL_INTERVAL_MINUTES: ${INDEX_INCREMENTAL_INTERVAL_MINUTES:-0}
+      INDEX_FULL_RECONCILIATION_INTERVAL_HOURS: ${INDEX_FULL_RECONCILIATION_INTERVAL_HOURS:-0}
+      CACHE_CLEANUP_INTERVAL_HOURS: ${CACHE_CLEANUP_INTERVAL_HOURS:-6}
+      CACHE_MISSING_RETENTION_DAYS: ${CACHE_MISSING_RETENTION_DAYS:-30}
+      APP_SESSION_SECRET: ${APP_SESSION_SECRET:-}   # 비워 두면 worker 가 ./secrets/session_secret 을 만들어 쓴다 (원본 전달 서명 확인에도 쓴다)
+    volumes:  # YAML 병합은 목록을 이어 붙이지 못하므로 사진 폴더 연결을 위 x-nas-reader 와 똑같이 적는다
+      - ${NAS_PHOTO_DIR:-/volume1/photo}:/mnt/nas/photo:ro
+      - ${NAS_HOMES_DIR:-/volume1/homes}:/mnt/nas/homes:ro
+      # 앱 폴더: 색인은 읽기 전용으로 읽고, 처음 시작할 때 폴더를 준비하고 예전 구조를 옮기는 데만 /app-library 를 쓴다
+      - ${LIBRARY_DIR:-./library}:/mnt/lib:ro
+      - ${LIBRARY_DIR:-./library}:/app-library
+      - ./derivatives:/app-data/derivatives
+      - ./secrets:/app-secrets   # 세션 비밀값 파일을 만든다 (쓰기는 worker 만)
+      - ./upload-tmp:/app-upload   # 올리기 임시 폴더 (권한 준비는 worker 가 한다)
+      - ./geo:/app-geo   # 정복 지도의 도시 경계 파일을 받아 둔다 (관리자가 화면에서 요청할 때만 외부에서 받는다, 쓰기는 worker 만)
+    tmpfs: ["/tmp"]
+    # 상태 확인(healthcheck)은 두지 않는다: Docker 는 검사할 때마다 컨테이너 상태 파일을 디스크(/volume1/@docker)에 써서 NAS 디스크가 잠들지 못한다.
+    # 멈추면 restart 가 다시 띄우고, api·worker 는 db 가 준비될 때까지 스스로 기다린다(최대 약 10분).
+    depends_on:
+      db: { condition: service_started }
+
+  # api 는 사진 폴더를 연결하지 않는다 (원본은 worker 의 원본 전달 서버가 읽어 준다). 사진 읽기 계정과 다른 uid 로 실행한다.
+  api:
+    <<: *backend
+    command: ["photos", "api"]
+    restart: unless-stopped
+    mem_limit: ${API_MEM_LIMIT:-512m}   # 0.57.0: 기본 약 30MB + 썸네일 메모리 캐시(THUMB_RAM_MB 256MB)
+    pids_limit: 512
+    user: "${API_UID:-10002}:${API_GID:-10002}"
+    # 기본은 NAS 자신(127.0.0.1)에서만 열린다. 접속은 tailscale serve(HTTPS)가 127.0.0.1:8091 로 넘겨 준다. LAN 에서 http 로 직접 쓰려면 API_BIND=0.0.0.0, APP_COOKIE_SECURE=false
+    # 인터넷에 공개하려면 HTTPS 리버스 프록시를 앞에 두고 따로 구성한다.
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8091}:8080"   # tailscale serve 가 NAS 안에서 127.0.0.1:8091 로 넘겨 준다 (예전 FastAPI 판은 8090). LAN 에는 열지 않는다
+    # 컨테이너에서 NAS 자신(DSM)에 접속하기 위한 이름. DSM_BASE_URL=http://host.docker.internal:<DSM 포트>
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      <<: *backend-env
+      NAS_SOURCES: ${NAS_SOURCES:-photo:shared:/mnt/nas/photo=/photo,homes:homes:/mnt/nas/homes=/homes}
+      DERIVATIVE_ROOT: /app-data/derivatives
+      APP_SESSION_SECRET: ${APP_SESSION_SECRET:-}   # 비워 두면 worker 가 만든 ./secrets/session_secret 을 쓴다
+      APP_BASE_URL: ${APP_BASE_URL:-}
+      # 세션 쿠키 이름. 쿠키는 포트를 구분하지 않으므로 같은 주소에서 예전 판과 이름이 같으면 한쪽에 로그인할 때 다른 쪽이 로그아웃된다
+      APP_COOKIE_NAME: ${APP_COOKIE_NAME:-gallery-rs}
+      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}   # tailscale serve(HTTPS) 로만 접속한다. http 로 직접 접속하려면 false
+      DSM_BASE_URL: ${DSM_BASE_URL:-http://host.docker.internal:14001}
+      DSM_API_VERIFY_TLS: ${DSM_API_VERIFY_TLS:-true}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Seoul}
+      # 그리드 썸네일을 api 메모리에 두는 한도(MB). 켤 때 최근 사진부터 채워 두면 어디로 스크롤해도 디스크를 읽지 않는다. 0 이면 끔
+      THUMB_RAM_MB: ${THUMB_RAM_MB:-256}
+      THUMB_PREWARM: ${THUMB_PREWARM:-1}
+      SESSION_IDLE_SECONDS: ${SESSION_IDLE_SECONDS:-2592000}
+      SESSION_ABSOLUTE_SECONDS: ${SESSION_ABSOLUTE_SECONDS:-7776000}
+      DSM_KEEPALIVE_SECONDS: ${DSM_KEEPALIVE_SECONDS:-120}
+      # DSM 로그인 유지 알림은 앱을 쓰는 동안(마지막 사용 후 이 분 동안)만 보낸다. 0 이면 예전처럼 늘 보낸다 (디스크가 잠들지 못함)
+      DSM_KEEPALIVE_ACTIVE_MINUTES: ${DSM_KEEPALIVE_ACTIVE_MINUTES:-20}
+      AUTHZ_ALLOW_TTL_SECONDS: ${AUTHZ_ALLOW_TTL_SECONDS:-45}
+      AUTHZ_DENY_TTL_SECONDS: ${AUTHZ_DENY_TTL_SECONDS:-10}
+      AUTHZ_LIST_TTL_SECONDS: ${AUTHZ_LIST_TTL_SECONDS:-300}
+      # 지도 바탕(벡터 타일): 브라우저가 이 주소에서 직접 받는다 (NAS 는 타일을 만들거나 중계하지 않는다).
+      # 비워 두면(MAP_TILES_URL=) 외부 지도를 쓰지 않고 앱에 든 간단한 세계 지도만 쓴다. 기본값은 OpenFreeMap(무료, 키 없음).
+      MAP_TILES_URL: ${MAP_TILES_URL-https://tiles.openfreemap.org/planet}
+      # 원본 전달을 맡기는 worker (compose 내부 주소)
+      MEDIA_URL: ${MEDIA_URL:-http://worker:8081}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    volumes:
+      - ./derivatives:/app-data/derivatives:ro
+      - ./secrets:/app-secrets:ro
+      - ./geo:/app-geo:ro
+      # 앱 폴더: 업로드한 파일을 api 가 직접 쓴다. 시놀로지 폴더는 api 에 연결하지 않는다 (그쪽 업로드는 DSM 이 한다)
+      - ${LIBRARY_DIR:-./library}:/mnt/lib
+      - ./upload-tmp:/app-upload   # 큰 동영상도 메모리(/tmp)가 아니라 디스크에 잠깐 둔다. 크기 제한 없음
+    tmpfs: ["/tmp"]
+    # 상태 확인(healthcheck)은 두지 않는다: Docker 는 검사할 때마다 컨테이너 상태 파일을 디스크(/volume1/@docker)에 써서 NAS 디스크가 잠들지 못한다.
+    # 멈추면 restart 가 다시 띄우고, api·worker 는 db 가 준비될 때까지 스스로 기다린다(최대 약 10분).
+    depends_on:
+      db: { condition: service_started }
+      worker: { condition: service_started }  # worker 가 비밀값 파일을 먼저 만들도록
+
+  # 선택: DB 백업. 'docker compose --profile backup run --rm backup' 으로 ./backups 에 덤프 파일을 만든다 (최근 7개만 남긴다).
+  # DSM 작업 스케줄러에 매일 한 번 걸어 두면 된다. 되살리기는 INSTALL.txt 의 "DB 백업과 되살리기" 를 본다.
+  backup:
+    profiles: ["backup"]
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: "no"
+    entrypoint: ["sh", "-c", "set -e; PGPASSWORD=\"$$(cat /app-secrets/postgres_password)\" pg_dump -h db -U photos -d photos -Fc -Z 6 -f /backups/photos-$$(date +%Y%m%d-%H%M%S).dump; ls -1t /backups/photos-*.dump | tail -n +8 | xargs -r rm -f; ls -lh /backups"]
+    volumes:
+      - ./secrets:/app-secrets:ro
+      - ./backups:/backups
+    depends_on:
+      db: { condition: service_started }

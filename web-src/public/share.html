@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=3" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32-dark.png?v=3" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=3" />
+    <link rel="shortcut icon" href="/icons/favicon.ico?v=3" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3" />
+    <title>공유된 사진</title>
+    <script src="/assets/th-p35.js"></script>
+    <link rel="stylesheet" href="/assets/share-p1.css?v=0.57.2" />
+  </head>
+  <body>
+    <header class="gx-header" id="top">
+      <div class="gx-brand">
+        <picture><source srcset="/icons/icon-192-dark.png?v=3" media="(prefers-color-scheme: dark)" /><img class="sh-fav" src="/icons/icon-192.png?v=3" alt="" width="28" height="28" draggable="false" /></picture>
+        <h1 class="gx-title" id="t">공유된 사진</h1>
+      </div>
+      <div class="sh-hr">
+        <span id="n" class="sh-count"></span>
+        <button id="sm" class="gx-iconbtn" type="button" aria-label="선택" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg></button>
+        <button id="dla" class="gx-iconbtn" type="button" aria-label="모두 받기" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+      </div>
+    </header>
+    <div class="lp-bar" id="sel" role="toolbar" aria-label="선택 도구" hidden>
+      <button id="sx" class="lp-x" type="button" aria-label="선택 취소"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <span id="sn" class="lp-n" aria-live="polite">0장 선택됨</span>
+      <button id="sa" class="lp-ic" type="button" aria-label="전체 선택"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l4 4L15 7M10 16l1 1L21 7"/></svg></button>
+      <button id="sd" class="lp-ic" type="button" aria-label="선택한 사진 받기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+    </div>
+    <main id="g" class="sh-feed" aria-live="polite"></main>
+    <form id="pw" class="sh-pw" hidden>
+      <p>비밀번호가 필요한 링크예요.</p>
+      <input id="pwi" type="password" autocomplete="off" placeholder="비밀번호" maxlength="64" />
+      <button class="sh-btn sh-go" type="submit">열기</button>
+      <p id="pwe" class="sh-err"></p>
+    </form>
+    <p id="m" class="sh-msg">불러오는 중…</p>
+    <button id="more" class="sh-more" type="button" hidden>더 보기</button>
+
+    <div id="lb" class="bx-root" hidden role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+      <div class="bx-bg" id="lbg"></div>
+      <div class="bx-track" id="tr"><div class="bx-pane"></div><div class="bx-pane"></div><div class="bx-pane"></div></div>
+      <div class="bx-top bx-show" id="bt">
+        <button id="lx" class="bx-ib" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <span class="bx-top-t" id="lc"></span>
+        <div class="bx-top-r"><button id="li" class="bx-ib" type="button" aria-label="정보"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button></div>
+      </div>
+      <button id="lp" class="sh-nav sh-prev" type="button" aria-label="이전"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button id="ln" class="sh-nav sh-next" type="button" aria-label="다음"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+      <div class="bx-foot bx-show" id="bf"><div class="bx-foot-in">
+        <button id="ld" class="bx-fb" type="button" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span>받기</span></button>
+        <button id="lv" class="bx-fb" type="button" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/></svg><span>LIVE</span></button>
+        <button id="lf" class="bx-fb" type="button"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>정보</span></button>
+      </div></div>
+      <div id="ib" class="bx-sheet" aria-hidden="true">
+        <button class="bx-grab-h" id="ig" type="button" aria-label="정보 닫기"><span class="bx-grab"></span></button>
+        <div class="bx-sheet-body"><div class="bx-head"><h2 class="bx-date" id="idt"></h2><div class="bx-time" id="itm"></div></div><dl id="id" class="sh-dl"></dl></div>
+      </div>
+    </div>
+
+    <div id="cf" class="lp-scrim" hidden role="alertdialog" aria-modal="true"><div class="lp-sheet"><p id="cft" class="sh-cft"></p><button id="cfy" type="button">받기</button><button id="cfz" type="button" hidden>압축 파일로</button><button id="cfn" type="button">취소</button></div></div>
+    <div id="tt" class="sh-toast" role="status"></div>
+    <script src="/assets/vendor-media-chrome.js" defer></script>
+    <script src="/assets/i18n-p35.js?v=0.57.2" defer></script>
+    <script src="/assets/share-p1.js?v=0.57.2"></script>
+  </body>
+</html>

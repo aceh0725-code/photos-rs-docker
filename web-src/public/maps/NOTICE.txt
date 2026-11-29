@@ -1,0 +1,8 @@
+Noto Sans glyph files (maps/glyphs): Copyright The Noto Project Authors. Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+Map data: (c) OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright). Vector tiles/schema: (c) OpenMapTiles (CC-BY 4.0). Simple world map: Natural Earth (public domain).
+MapLibre GL JS: BSD-3-Clause (see vendor/maplibre-4.7.1/LICENSE.txt).
+정복 지도 경계: 나라(countries.json)는 Natural Earth 50m (public domain)를 단순화한 것, 한국 시·군·구(kr-sigungu.json)는 통계청(KOSTAT) 2018 행정구역 경계(자유롭게 공유 가능)를 southkorea-maps 저장소에서 받아 단순화한 것입니다.
+도시 경계(관리자가 받는 나라별 파일, gallery/geo): geoBoundaries gbOpen, Runfola et al. (2020), CC BY 4.0, https://www.geoboundaries.org . 받을 때 좌표를 단순화합니다.
+
+
+국기 그림 (maps/flags/*.svg): flag-icons 7.6.0 (https://github.com/lipis/flag-icons), MIT License, Copyright (c) 2013 Panayiotis Lipiridis. 라이선스 전문은 maps/flags/LICENSE.flag-icons.txt.

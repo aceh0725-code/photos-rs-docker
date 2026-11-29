@@ -1,0 +1,442 @@
+// 사진 올리기 화면과 업로드 대기열 (프로필 메뉴의 "업로드" 항목에서 연다).
+// public/assets/up-p42.js 를 모듈로 옮긴 것이다. 동작은 같고, 시작할 때 lib/core/boot.js 가 install() 을 한 번 부른다.
+import { sh } from "../lib/core/shared.js";
+import { csrfToken } from "../lib/core/net.js";
+import { fxMem } from "../lib/core/folders.js";
+import { gpsRedacted } from "../lib/core/gpsredact.js";
+/* 올리기 (0.41.13): 전체 화면 '사진 올리기' + 백그라운드 업로드 + '업로드 대기열'.
+ * - 올리기 화면에서 파일을 고르고 '올리기 시작'을 누르면 화면이 닫히고 업로드는 이 페이지가 열려 있는 동안 계속된다 (다른 탭으로 이동·화면 전환과 무관).
+ * - 프로필 메뉴의 '업로드 대기열'에서 파일별 크기·속도·진행률을 본다. 앱 자체의 파일 크기 제한은 없다.
+ * - 브라우저를 완전히 닫거나 OS 가 앱을 종료하면 이어 올릴 수 없다 (웹 앱의 한계). 올리는 중에 닫으려 하면 경고한다. */
+export function install() {
+  var W = window, D = document, T = sh.GxFt;
+  if (!T) { D.addEventListener("DOMContentLoaded", function () { if (sh.GxFt) init(sh.GxFt); }); } else init(T);
+  function init(T) {
+    if (T.__up42) return; T.__up42 = 1;
+    var UI = { image: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M3 16l5-5 4 4 3-3 6 6 M15.5 8.5h.01", video: "M5 5h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M16 10l5-3v10l-5-3z", x: "M6 6l12 12M18 6L6 18" };
+    function svg(d, n, fill) { return '<svg viewBox="0 0 24 24" width="' + n + '" height="' + n + '" fill="' + (fill ? "currentColor" : "none") + '" stroke="' + (fill ? "none" : "currentColor") + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; }
+    function kind(f) { return svg(f.type.indexOf("video/") === 0 ? UI.video : UI.image, 26); }
+    var IS_ANDROID = /Android/i.test(navigator.userAgent || "");
+    var PICK_ACCEPT = IS_ANDROID ? "*/*" : "image/*,video/*,image/heic,image/heif,.heic,.heif";
+    function el(t, c, x) { var e = D.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+    function fmt(n) { if (!isFinite(n)) return "-"; if (n < 1024) return n + " B"; if (n < 1048576) return Math.round(n / 1024) + " KB"; if (n < 1073741824) return (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + " MB"; return (n / 1073741824).toFixed(2) + " GB"; }
+    function dur(s) { if (!isFinite(s) || s < 0) return ""; s = Math.round(s); if (s < 60) return s + "초"; if (s < 3600) return Math.floor(s / 60) + "분 " + (s % 60) + "초"; return Math.floor(s / 3600) + "시간 " + Math.floor(s % 3600 / 60) + "분"; }
+    var ERR = { 0: "네트워크가 끊겼어요", 401: "다시 로그인해 주세요", 403: "NAS에서 쓸 권한이 없어요", 404: "올리기가 꺼져 있거나 올릴 수 없는 폴더예요", 409: "같은 이름이 너무 많아요", 411: "파일 크기를 알 수 없어요", 415: "지원하지 않는 형식이에요", 422: "빈 파일이에요", 429: "서버가 바빠요", 502: "NAS에 연결하지 못했어요", 503: "NAS에 연결하지 못했어요" };
+    var jobs = [], seq = 0, running = 0, MAXC = 2, listeners = [];
+    function emit() { listeners.forEach(function (f) { try { f(); } catch (e) {} }); chip(); }
+    function live() { return jobs.filter(function (j) { return j.state === "wait" || j.state === "run"; }); }
+
+    /* ---- 전송 ---- */
+    function send(j) {
+      return new Promise(function (ok, no) {
+        var x = new XMLHttpRequest(); j.xhr = x;
+        x.open("PUT", "/api/upload?name=" + encodeURIComponent(j.file.name) + (j.folder ? "&folder_id=" + j.folder.id : "") + (j.live ? "&live=1" : "")); x.withCredentials = true;
+        x.setRequestHeader("X-CSRF-Token", csrfToken || "");
+        if (j.file.type) x.setRequestHeader("X-File-Type", j.file.type);
+        x.upload.onprogress = function (e) {
+          var now = Date.now(); j.loaded = e.loaded; j.total = e.total || j.file.size;
+          if (now - j.lastAt >= 700) { var v = (e.loaded - j.lastLoaded) * 1000 / (now - j.lastAt); j.speed = j.speed ? j.speed * 0.5 + v * 0.5 : v; j.lastLoaded = e.loaded; j.lastAt = now; }
+          emit();
+        };
+        x.onload = function () { if (x.status >= 200 && x.status < 300) { try { j.saved = !!JSON.parse(x.responseText).live; } catch (e) { j.saved = false; } ok(); } else no(x.status); };
+        x.onerror = function () { no(0); }; x.onabort = function () { no(-1); }; x.ontimeout = function () { no(0); };
+        x.send(j.file);
+      });
+    }
+    function pump() {
+      while (running < MAXC) {
+        var j = jobs.find(function (q) { return q.state === "wait" && q.retryAt <= Date.now(); }); if (!j) break;
+        running++; j.state = "run"; j.loaded = 0; j.speed = 0; j.lastLoaded = 0; j.lastAt = Date.now(); j.t0 = Date.now(); emit();
+        (function (j) {
+          send(j).then(function () { j.state = "done"; j.loaded = j.total = j.file.size; j.speed = 0; W.dispatchEvent(new CustomEvent("gx:uploaded")); })
+            .catch(function (s) {
+              if (s === -1) { j.state = "cancel"; return; }
+              if ((s === 0 || s === 429 || s === 502 || s === 503) && j.tries < 3) { j.tries++; j.state = "wait"; j.retryAt = Date.now() + 2000 * j.tries; j.err = (ERR[s] || "오류") + " · 다시 시도 중"; setTimeout(pump, 2000 * j.tries); return; }
+              j.state = "fail"; j.err = ERR[s] || ("실패 (" + s + ")");
+            }).then(function () { running--; j.xhr = null; emit(); pump(); });
+        })(j);
+      }
+      emit();
+    }
+    function add(files, folder, live) {
+      Array.prototype.forEach.call(files, function (f) { jobs.push({ id: ++seq, file: f, folder: folder, live: live, state: "wait", loaded: 0, total: f.size, speed: 0, tries: 0, err: "", retryAt: 0 }); });
+      pump();
+    }
+    W.addEventListener("beforeunload", function (e) { if (live().length) { e.preventDefault(); e.returnValue = ""; } });
+
+    /* ---- 화면 틀 ---- */
+    function screen(title, cls) {
+      var back = el("div", "up-screen " + (cls || "")), head = el("div", "up-head"), x = el("button", "up-x"), t = el("b", "up-t", title), body = el("div", "up-body"), foot = el("div", "up-foot");
+      x.type = "button"; x.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>'; x.setAttribute("aria-label", "뒤로"); head.appendChild(x); head.appendChild(t); back.appendChild(head); back.appendChild(body); back.appendChild(foot);
+      D.body.appendChild(back); D.documentElement.classList.add("up-open");
+      var drop = null, closed = false, hooks = [];
+      function close() {
+        if (closed) return; closed = true; if (drop) { var d = drop; drop = null; try { d(); } catch (e) {} }
+        back.classList.remove("on"); setTimeout(function () { back.remove(); if (!D.querySelector(".up-screen")) D.documentElement.classList.remove("up-open"); }, 200);
+        hooks.forEach(function (f) { try { f(); } catch (e) {} });
+      }
+      if (sh.gxBack) drop = sh.gxBack(close);
+      x.onclick = function () { if (W.history && drop) W.history.back(); else close(); };
+      requestAnimationFrame(function () { back.classList.add("on"); });
+      return { box: back, body: body, foot: foot, title: t, close: close, onClose: function (f) { hooks.push(f); } };
+    }
+
+    T.screen = screen; T.fmt = fmt;
+
+    /* 0.82.5 (사용자 요청): 어느 화면에서든 PC 의 파일을 끌어오면 올리기 화면을 연다. 놓는 곳은 올리기 화면의 "사진·동영상 선택" 칸이다.
+       칸 밖에 놓으면 아무 일도 없다(브라우저가 파일을 열어 앱을 떠나지 않게 막는다). 앱 안에서 사진을 끄는 것(크롬은 Files 로 보인다)은 무시한다. */
+    var innerDrag = false;
+    function dragFiles(e) { var t = e.dataTransfer && e.dataTransfer.types; return !innerDrag && !!t && Array.prototype.indexOf.call(t, "Files") >= 0; }
+    W.addEventListener("dragstart", function () { innerDrag = true; }, true);
+    W.addEventListener("dragend", function () { innerDrag = false; }, true);
+    W.addEventListener("dragenter", function (e) {
+      if (!dragFiles(e) || !sh.gxA || D.querySelector(".lg-form") || D.querySelector(".up-screen.up-add")) return;
+      T.upload();
+    });
+    W.addEventListener("dragover", function (e) { if (!dragFiles(e) || e.defaultPrevented) return; e.preventDefault(); e.dataTransfer.dropEffect = "none"; });
+    W.addEventListener("drop", function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0) e.preventDefault(); innerDrag = false; });
+
+    /* 0.82.0 (사용자 요청): 올린 폴더를 이 기기에 기억한다 (계정마다 최근 5개). 다음에 열면 가장 최근 폴더가 먼저 골라져 있고, '최근 폴더'에서 고를 수 있다. */
+    function recKey() { return "gx.uprec." + (sh.gxA || ""); }
+    function recents() { try { var v = JSON.parse(localStorage.getItem(recKey()) || "[]"); return Array.isArray(v) ? v.filter(function (x) { return x && x.id && x.path; }) : []; } catch (e) { return []; } }
+    function recSave(v) { try { localStorage.setItem(recKey(), JSON.stringify(v.slice(0, 5))); } catch (e) { /* 저장 못 해도 올리기는 그대로 */ } }
+    function remember(d) { if (d && d.id) recSave([{ id: d.id, path: d.path }].concat(recents().filter(function (x) { return x.id !== d.id; }))); }
+    function forget(id) { recSave(recents().filter(function (x) { return x.id !== id; })); }
+
+    function liveGet() { try { return localStorage.getItem("gx.upLive") === "1"; } catch (e) { return false; } }
+    function liveSet(v) { try { localStorage.setItem("gx.upLive", v ? "1" : "0"); } catch (e) { /* 저장 못 해도 올리기는 그대로 */ } }
+
+    /* ---- 올리기 화면 ---- */
+    T.upload = function (opts) {
+      opts = opts || {};
+      var r0 = !opts.folder && recents()[0];
+      var S = screen("사진 올리기", "up-add"), picked = [], urls = [], dest = opts.folder ? { id: opts.folder, path: "고른 폴더" } : r0 ? { id: r0.id, path: r0.path } : null;
+      var inp = el("input"); inp.type = "file"; inp.multiple = true; inp.accept = PICK_ACCEPT; inp.style.display = "none";
+      /* 0.79.0: 안드로이드 크롬은 accept 가 사진·동영상뿐이면 '사진 선택 도구'를 띄우는데, 이 도구는 파일 이름을 번호(예: 48300.heic)로 바꾸고
+         모션포토 영상 부분을 빼고 줄 수 있다. 그래서 '파일' 선택 창(원본 그대로)을 쓴다.
+         iOS 사파리는 accept 에 HEIC 가 있어야 HEIC 를 JPEG 로 바꾸지 않는다. */
+      /* 0.80.5: "갤러리에서 고르기"는 뺐다 (사용자 요청). 안드로이드도 원본 파일 선택 창 하나만. */
+      var info = el("p", "up-note", "확인하는 중…"), where = el("button", "up-where"), list = el("div", "up-files"), empty = el("button", "up-drop"), go = el("button", "up-go"), more = el("button", "up-more"); more.innerHTML = svg("M12 5v14M5 12h14", 20) + "<span>더 추가</span>";
+      where.type = "button"; empty.type = "button"; go.type = "button"; more.type = "button";
+      empty.innerHTML = '<span class="up-drop-i">'+svg("M12 19V6M6 12l6-6 6 6",28)+'</span><b>사진·동영상 선택</b><small>여러 장을 한꺼번에 고를 수 있어요 · 크기 제한 없음</small>';
+      var lv = el("button", "up-where"), live = liveGet(), rec = el("div", "up-rec"), gw = el("p", "up-gwarn"); gw.setAttribute("role", "status"); gw.style.display = "none";
+      S.body.appendChild(inp); S.body.appendChild(info); S.body.appendChild(where); S.body.appendChild(rec); S.body.appendChild(lv); S.body.appendChild(empty); S.body.appendChild(gw);
+      S.body.appendChild(list); S.foot.appendChild(more); S.foot.appendChild(go);
+      S.onClose(function () { urls.forEach(function (u) { URL.revokeObjectURL(u); }); });
+      /* 갤럭시 모션 포토를 아이폰 라이브 포토(HEIC + MOV 짝)로 바꿔 올리는지. 모션 포토가 아니면 그대로 올라간다 */
+      function drawLive() { lv.textContent = ""; lv.appendChild(el("span", "up-wv", "모션 포토는 아이폰 라이브 포토로 저장")); lv.appendChild(el("span", "up-wc", live ? "켬" : "끔")); lv.setAttribute("aria-pressed", String(live)); }
+      lv.type = "button"; lv.onclick = function () { live = !live; liveSet(live); drawLive(); }; drawLive();
+      function drawWhere(c) { where.textContent = ""; var a = el("span", "up-wl", "올릴 위치"), b = el("span", "up-wv", dest ? dest.path : c.dest + " / 연-월 폴더 (자동)"), s = el("span", "up-wc", "바꾸기"); where.appendChild(a); where.appendChild(b); where.appendChild(s); drawRec(c); }
+      /* 최근 폴더 고르기: 접힌 한 줄을 누르면 목록이 펼쳐진다. 지금 고른 폴더는 빼고, 맨 아래에 '자동(연-월 폴더)' */
+      var recOpen = false;
+      function drawRec(c) {
+        rec.textContent = "";
+        var others = recents().filter(function (x) { return !dest || x.id !== dest.id; });
+        if (!others.length) return;
+        var h = el("button", "up-rec-h"); h.type = "button"; h.setAttribute("aria-expanded", String(recOpen));
+        h.innerHTML = svg("M12 8v4l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18", 18) + "<span>최근 폴더 " + others.length + "곳</span>" + svg(recOpen ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6", 18);
+        h.onclick = function () { recOpen = !recOpen; drawRec(c); };
+        rec.appendChild(h);
+        if (!recOpen) return;
+        var L = el("div", "up-rec-l"); L.setAttribute("role", "list");
+        others.forEach(function (x) { var b = el("button", "up-rec-i", x.path); b.type = "button"; b.setAttribute("role", "listitem"); b.onclick = function () { dest = { id: x.id, path: x.path }; recOpen = false; drawWhere(c); check(c); }; L.appendChild(b); });
+        if (dest) { var au = el("button", "up-rec-i up-rec-auto", c.dest + " / 연-월 폴더 (자동)"); au.type = "button"; au.onclick = function () { dest = null; recOpen = false; drawWhere(c); }; L.appendChild(au); }
+        rec.appendChild(L);
+      }
+      /* 기억해 둔 폴더가 아직 있는지 보고(DB 만 읽음) 경로 이름을 새로 맞춘다. 없어졌으면 목록에서 빼고 자동으로 */
+      function check(c) {
+        if (!dest || opts.folder) return;
+        var id = dest.id;
+        fetch("/api/folders/" + id + "/contents?limit=1&show=folders", { credentials: "same-origin" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (r) {
+          if (!dest || dest.id !== id) return;
+          var bc = T.upCrumbs ? T.upCrumbs(r) : (r.breadcrumbs || []).map(function (x) { return x.name; });
+          dest.path = bc.length ? bc.join(" / ") : r.folder.name; remember(dest); drawWhere(c);
+        }).catch(function (e) { if (e === 404 || e === 403) { forget(id); if (dest && dest.id === id) dest = null; drawWhere(c); } });
+      }
+      function draw() {
+        list.textContent = ""; var total = 0;
+        picked.forEach(function (f, i) {
+          total += f.size; var r = el("div", "up-file"), th = el("div", "up-th"), nm = el("div", "up-fn", f.name), sz = el("div", "up-fs", fmt(f.size)), rm = el("button", "up-rm"); rm.innerHTML = svg(UI.x, 18);
+          rm.type = "button"; rm.setAttribute("aria-label", "빼기"); rm.onclick = function () { picked.splice(i, 1); draw(); };
+          if (f.type.indexOf("image/") === 0 && picked.length <= 300 && !/heic|heif/i.test(f.type + f.name)) { var im = el("img"); im.loading = "lazy"; im.decoding = "async"; var u = URL.createObjectURL(f); urls.push(u); im.src = u; im.onerror = function () { im.remove(); th.innerHTML = kind(f); }; th.appendChild(im); } else th.innerHTML = kind(f);
+          var mid = el("div", "up-fm"); mid.appendChild(nm); mid.appendChild(sz); r.appendChild(th); r.appendChild(mid); r.appendChild(rm); list.appendChild(r);
+        });
+        empty.style.display = picked.length ? "none" : ""; more.style.display = picked.length ? "" : "none"; go.style.display = picked.length ? "" : "none";
+        go.textContent = picked.length ? picked.length + "개 올리기 · " + fmt(total) : ""; go.disabled = !picked.length;
+        drawGps();
+      }
+      /* 0.82.5 (사용자 요청): 위치(GPS)가 지워진 사진 경고. 이 기기에서 파일의 EXIF 만 읽는다 (올리기는 막지 않는다).
+         안드로이드는 위치 권한이 없는 앱(크롬)에 사진을 건넬 때 GPS 값을 0 으로 덮는다. 한 장씩 차례로 본다. */
+      var gpsOf = new WeakMap(), gpsBusy = false;
+      function drawGps() {
+        var n = picked.filter(function (f) { return gpsOf.get(f) === true; }).length;
+        gw.style.display = n ? "" : "none";
+        gw.textContent = n ? "위치 정보가 지워진 사진이 " + n + "장 있어요. 휴대폰이 사진을 브라우저에 넘길 때 위치(GPS)를 지웠어요. 위치를 남기려면 PC에서 올려 주세요." : "";
+      }
+      function scanGps() {
+        if (gpsBusy) return;
+        var f = picked.filter(function (x) { return !gpsOf.has(x); })[0];
+        if (!f) return;
+        gpsBusy = true; gpsOf.set(f, null);
+        gpsRedacted(f).then(function (r) { gpsOf.set(f, r); gpsBusy = false; if (r) drawGps(); scanGps(); });
+      }
+      /* 0.62.3: 서버가 받는 확장자(사진·동영상)만 목록에 넣는다. 나머지(.pdf 등)는 빼고 안내한다. 서버도 같은 기준으로 다시 거른다(415). */
+      var MEDIA_EXT = /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?|dng|mp4|mov|m4v|mkv|avi|webm|3gp)$/i;
+      function addFiles(fs) {
+        var bad = [];
+        Array.prototype.forEach.call(fs, function (f) {
+          if (!MEDIA_EXT.test(f.name)) { bad.push(f.name); return; }
+          if (!picked.some(function (p) { return p.name === f.name && p.size === f.size && p.lastModified === f.lastModified; })) picked.push(f);
+        });
+        scanGps();
+        if (bad.length) toast(bad.length === 1 ? "사진·동영상이 아니라서 제외했어요: " + bad[0] : "사진·동영상이 아닌 파일 " + bad.length + "개는 제외했어요 (" + bad[0] + " 등)");
+        draw();
+      }
+      empty.onclick = more.onclick = function () { inp.click(); };
+      /* 0.82.5 (사용자 요청): PC 끌어다 놓기. "사진·동영상 선택" 칸에 놓으면 칸을 강조하고 목록에 넣는다. 이미 고른 파일이 있어 그 칸이 숨었으면 파일 목록이 그 칸 노릇을 한다 */
+      function zone() { return picked.length ? list : empty.style.display === "none" ? null : empty; }
+      [empty, list].forEach(function (z) {
+        z.addEventListener("dragover", function (e) { if (!dragFiles(e) || zone() !== z) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; z.classList.add("up-dz-on"); });
+        z.addEventListener("dragleave", function (e) { if (!z.contains(e.relatedTarget)) z.classList.remove("up-dz-on"); });
+        z.addEventListener("drop", function (e) { z.classList.remove("up-dz-on"); if (!dragFiles(e) || zone() !== z) return; e.preventDefault(); addFiles(e.dataTransfer.files); });
+      });
+      inp.onchange = function () { addFiles(inp.files); inp.value = ""; };
+      go.onclick = function () { if (!picked.length) return; var n = picked.length; remember(dest); add(picked.slice(), dest, live); picked = []; S.close(); setTimeout(function () { toast(n + "개를 올리는 중이에요. 프로필 › 업로드에서 볼 수 있어요"); }, 250); };
+      draw();
+      T.config().then(function (c) {
+        if (!c.enabled) { info.textContent = "올리기가 꺼져 있어요. 관리자가 .env 에 UPLOAD_ENABLED=1 을 넣어야 해요."; empty.style.display = "none"; lv.style.display = "none"; return; }
+        info.textContent = "내 NAS 계정 권한으로 올라가요. 같은 이름이 있으면 (1) 을 붙여요.";
+        drawWhere(c); check(c); where.onclick = function () { T.pickFolder(dest && dest.id, function (d) { dest = { id: d.id, path: d.path }; drawWhere(c); if (d.recent) check(c); }, { recents: opts.folder ? [] : recents() }); };
+        if (opts.folder) fetch("/api/folders/" + opts.folder + "/contents?limit=1&show=folders", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (r) { var bc = T.upCrumbs ? T.upCrumbs(r) : (r.breadcrumbs || []).map(function (x) { return x.name; }); dest.path = bc.length ? bc.join(" / ") : r.folder.name; drawWhere(c); }).catch(function () {});
+        if (opts.files && opts.files.length) addFiles(opts.files);
+      }).catch(function () { info.textContent = "설정을 불러오지 못했어요."; });
+    };
+    var toastEl = null, toastT = 0;
+    function toast(t) { if (!toastEl) { toastEl = el("div", "up-toast"); D.body.appendChild(toastEl); } toastEl.textContent = t; toastEl.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(function () { toastEl.classList.remove("on"); }, 3200); }
+
+    /* ---- 업로드 요청 링크 (0.62.4): 로그인 없는 외부인이 지정한 앨범에 올리게 하는 주소 ---- */
+    function jfetch(url, method, body) {
+      var o = { method: method || "GET", credentials: "same-origin", headers: {} };
+      if (method && method !== "GET") { o.headers["X-CSRF-Token"] = csrfToken || ""; }
+      if (body) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
+      return fetch(url, o).then(function (r) { return r.text().then(function (t) { var j = null; try { j = JSON.parse(t); } catch (e) {} if (!r.ok) { var er = new Error("HTTP " + r.status); er.status = r.status; er.body = j; throw er; } return j; }); });
+    }
+    function ymd(t) { var d = new Date(t); return d.getFullYear() + "." + (d.getMonth() + 1) + "." + d.getDate(); }
+    var ST = { active: "사용 중", expired: "만료", revoked: "폐기" };
+    var lkCaps = { file_mb: 2048, total_mb: 20480 };
+    var UNLIM = 1125899906842624 / 2; /* 서버가 "무제한"으로 저장하는 값(1 PB)의 절반 이상이면 무제한으로 본다 */
+    function lim(n) { return n >= UNLIM ? "무제한" : fmt(n); }
+    /* 목록을 host 에 그린다 (업로드 요청 링크 화면과 프로필 > 내 공유 링크가 함께 쓴다). onCount(n) 은 개수가 정해질 때 불린다. */
+    T.uploadLinkList = function (host, onCount) {
+      function empty(txt) { host.textContent = ""; host.appendChild(el("p", "ft-note", txt)); }
+      function draw(links) {
+        if (onCount) onCount(links.length);
+        if (!links.length) { empty("만든 업로드 요청 링크가 없어요"); return; }
+        host.textContent = "";
+        links.forEach(function (l) {
+          var row = el("div", "up-lk"), top = el("div", "up-lk-t"), nm = el("b", "", l.title || l.folder || l.album), chip = el("span", "up-lk-s up-lk-" + l.status, ST[l.status] || l.status), meta = el("div", "up-lk-m"), use = el("div", "up-lk-m"), acts = el("div", "up-lk-a"), hist = el("div", "up-lk-h");
+          top.appendChild(nm); top.appendChild(chip);
+          meta.textContent = (l.folder ? "폴더 " + l.folder : "") + (l.album ? (l.folder ? " · " : "") + "앨범 " + l.album : "") + " · 만료 " + ymd(l.expires_at) + " · 만든 날 " + ymd(l.created_at) + (l.has_password ? " · 비밀번호" : "");
+          use.textContent = "올라온 파일 " + l.files + "개 · " + fmt(l.bytes) + " / " + lim(l.max_total_bytes) + (l.max_files ? " · 최대 " + l.max_files + "개" : "") + " · 파일당 " + lim(l.max_file_bytes) + (l.max_rate_kbps ? " · 속도 " + fmt(l.max_rate_kbps * 1024) + "/초" : "");
+          var hb = el("button", "up-lk-b", "업로드 현황"), db = el("button", "up-lk-b up-lk-d", l.status === "active" ? "링크 폐기" : "삭제");
+          hb.type = "button"; db.type = "button";
+          hb.onclick = function () {
+            if (hist.textContent) { hist.textContent = ""; return; }
+            hist.textContent = "불러오는 중…";
+            jfetch("/api/upload-links/" + l.id + "/files").then(function (r) {
+              hist.textContent = ""; if (!r.files.length) { hist.textContent = "아직 올라온 파일이 없어요"; return; }
+              r.files.forEach(function (f) { hist.appendChild(el("div", "up-lk-hr" + (f.status === "ok" ? "" : " up-lk-bad"), ymd(f.at) + " · " + f.name + " · " + fmt(f.size) + " · " + (f.status === "ok" ? "성공" : "실패" + (f.reason === "not_media" ? "(사진·동영상 아님)" : "")))); });
+            }).catch(function () { hist.textContent = "불러오지 못했어요"; });
+          };
+          db.onclick = function () {
+            var go = function () { jfetch("/api/upload-links/" + l.id + (l.status === "active" ? "" : "?purge=1"), "DELETE").then(refresh, function () { toast("처리하지 못했어요"); }); };
+            if (l.status === "active") { if (T.sure) T.sure("링크를 폐기할까요?", "이 주소로는 더 올릴 수 없어요. 이미 올라온 파일은 그대로예요.", "폐기", go); else go(); } else go();
+          };
+          acts.appendChild(hb); acts.appendChild(db);
+          row.appendChild(top); row.appendChild(meta); row.appendChild(use); row.appendChild(acts); row.appendChild(hist); host.appendChild(row);
+        });
+      }
+      function refresh() { return jfetch("/api/upload-links").then(function (r) { lkCaps = r.caps || lkCaps; draw(r.links); }, function () { empty("불러오지 못했어요"); }); }
+      var api = { refresh: refresh }; host.__upRefresh = refresh;
+      refresh();
+      return api;
+    };
+    /* 0.72.9: 내 공유 링크 표에서 쓰는 도우미 — 목록, 올라온 파일 현황, 완전히 지우기 */
+    T.uploadLinkFetch = function () { return jfetch("/api/upload-links").then(function (r) { return r.links || []; }); };
+    T.uploadLinkPurge = function (l) {
+      var first = l.status === "active" ? jfetch("/api/upload-links/" + l.id, "DELETE") : Promise.resolve();
+      return first.then(function () { return jfetch("/api/upload-links/" + l.id + "?purge=1", "DELETE"); });
+    };
+    T.uploadLinkNew = function (done) {
+      jfetch("/api/upload-links").then(function (r) { lkCaps = r.caps || lkCaps; }, function () {}).then(function () { newLink(lkCaps, done || function () {}); });
+    };
+    /* 0.72.10: 업로드 요청 링크 만들기·고치기 화면. 공유 링크 만들기와 같은 줄 모양(ftk-*)과 같은 만료일·비밀번호 토글(T.linkForm)을 쓴다.
+       init 이 있으면 고치기 (폴더·앨범은 바꿀 수 없다). */
+    function linkScreen(caps, init, done) {
+      var edit = !!init, S = screen(edit ? "링크 관리" : "새 업로드 링크", "up-linknew ftk"), body = S.body, go = el("button", "up-go", edit ? "저장" : "링크 만들기"), F = {}, dest = null;
+      go.type = "button";
+      var dflt = new Date(); dflt.setDate(dflt.getDate() + 7);
+      var FM = T.linkForm({ exp: edit ? T.iso(new Date(init.expires_at)) : T.iso(dflt), dl: false, hasPw: edit && !!init.has_password, expReq: true, noDl: true });
+      var form = FM.node, top = el("div", "ftk-r"), mid = document.createDocumentFragment();
+      function row(label, ctl, sub) {
+        var r = el("div", "ftk-r"), t = el("div", "ftk-rt"), tx = el("div", "ftk-tx"), sb = el("span", "ftk-sub", sub || "");
+        tx.appendChild(el("b", "", label)); if (sub != null) tx.appendChild(sb); t.appendChild(tx); if (ctl) { ctl.classList.add("ftk-ctl"); t.appendChild(ctl); } r.appendChild(t); r.sub = sb; return r;
+      }
+      function sel(opts, def) { var s2 = el("select", "ftk-sel2"); opts.forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; if (String(o[0]) === String(def)) op.selected = true; s2.appendChild(op); }); return s2; }
+      /* 폴더 · 앨범 */
+      var r0;
+      if (edit) { r0 = row("올릴 폴더", null, (init.folder || "") + (init.album ? " · 앨범 " + init.album : "")); }
+      else {
+        var fb = el("button", "ft-btn ftk-pickf", "고르기"); fb.type = "button";
+        r0 = row("올릴 폴더 (필수)", fb, "받은 사진·동영상이 이 폴더로 들어가요");
+        fb.onclick = function () { T.pickFolder(dest && dest.id, function (d) { dest = d; r0.sub.textContent = d.path; fb.textContent = "바꾸기"; }); };
+        F.album = sel([["", "불러오는 중…"]], "");
+        var ra = row("앨범에도 넣기", F.album, "선택");
+        jfetch("/api/albums").then(function (r) {
+          var mine = (r.albums || []).filter(function (a) { return a.role === "owner" || a.role === "editor"; });
+          F.album.textContent = "";
+          var o1 = el("option", "", "넣지 않음"); o1.value = ""; F.album.appendChild(o1);
+          mine.forEach(function (a) { var o = el("option", "", a.name); o.value = a.id; F.album.appendChild(o); });
+        });
+        mid.appendChild(ra);
+      }
+      var rt = row("링크 이름", null, "선택"); F.title = el("input", "ft-in ftk-txt"); F.title.maxLength = 80; F.title.placeholder = "예: 가족 모임 사진"; F.title.value = edit ? (init.title || "") : ""; rt.appendChild(F.title);
+      form.insertBefore(rt, form.firstChild); form.insertBefore(r0, form.firstChild); if (!edit) form.insertBefore(mid, rt.nextSibling);
+      /* 제한 */
+      /* 0.72.11: 용량은 GB 로 직접 입력, 비우면 무제한 */
+      function gbIn(bytes) { var i = el("input", "ft-in ftk-sel2"); i.type = "number"; i.min = "0"; i.step = "any"; i.inputMode = "decimal"; i.placeholder = "무제한"; i.style.width = "110px"; if (edit && bytes && bytes < UNLIM) i.value = String(Math.round(bytes / 1073741824 * 100) / 100); return i; }
+      F.file = gbIn(edit ? init.max_file_bytes : 0); F.total = gbIn(edit ? init.max_total_bytes : 0);
+      F.rate = sel([["", "제한 없음"], [1024, "1 MB/초"], [5120, "5 MB/초"], [10240, "10 MB/초"], [30720, "30 MB/초"]], edit && init.max_rate_kbps ? init.max_rate_kbps : "");
+      if (edit && init.max_rate_kbps && !Array.prototype.some.call(F.rate.options, function (o) { return +o.value === init.max_rate_kbps; })) { var oo = el("option", "", fmt(init.max_rate_kbps * 1024) + "/초"); oo.value = init.max_rate_kbps; oo.selected = true; F.rate.appendChild(oo); }
+      F.max = el("input", "ft-in ftk-sel2"); F.max.type = "number"; F.max.min = 1; F.max.placeholder = "제한 없음"; F.max.style.width = "110px"; if (edit && init.max_files) F.max.value = init.max_files;
+      form.appendChild(row("파일당 최대 용량 (GB)", F.file, "비워 두면 무제한"));
+      form.appendChild(row("전체 업로드 용량 (GB)", F.total, "비워 두면 무제한"));
+      form.appendChild(row("업로드 속도 상한", F.rate, "서버를 독차지하지 않게 해요"));
+      form.appendChild(row("최대 파일 개수", F.max, "비워 두면 제한 없음"));
+      body.appendChild(form);
+      body.appendChild(el("p", "up-f-n", "받는 사람은 로그인 없이 이 폴더에 사진·동영상만 올릴 수 있고, 기존 사진은 볼 수 없어요."));
+      var hist = null;
+      if (edit) {
+        body.appendChild(el("b", "up-f-l", "업로드 현황"));
+        body.appendChild(el("div", "up-lk-m", "올라온 파일 " + init.files + "개 · " + fmt(init.bytes) + " / " + lim(init.max_total_bytes)));
+        hist = el("div", "up-lk-h"); body.appendChild(hist); hist.textContent = "불러오는 중…";
+        jfetch("/api/upload-links/" + init.id + "/files").then(function (r) {
+          hist.textContent = ""; if (!r.files.length) { hist.textContent = "아직 올라온 파일이 없어요"; return; }
+          r.files.forEach(function (f) { hist.appendChild(el("div", "up-lk-hr" + (f.status === "ok" ? "" : " up-lk-bad"), ymd(f.at) + " · " + f.name + " · " + fmt(f.size) + " · " + (f.status === "ok" ? "성공" : "실패" + (f.reason === "not_media" ? "(사진·동영상 아님)" : "")))); });
+        }).catch(function () { hist.textContent = "불러오지 못했어요"; });
+      }
+      if (edit && init.status === "revoked") { body.insertBefore(el("p", "up-f-n", "폐기된 링크예요. 내용은 볼 수만 있어요."), body.firstChild); }
+      else S.foot.appendChild(go);
+      go.onclick = function () {
+        var f = FM.get(), pw = f.pwOn ? f.pw : "";
+        if (!edit && !dest) { toast("올릴 폴더를 골라 주세요"); return; }
+        if (f.pwOn && (pw ? pw.length < 6 : !(edit && init.has_password))) { toast("비밀번호는 6자 이상이에요"); FM.pw.focus(); return; }
+        if (!f.exp) { toast("만료일을 골라 주세요"); return; }
+        var days = T.daysTo(f.exp); if (days < 1 || days > 90) { toast("만료일은 내일부터 90일 안에서 골라 주세요"); return; }
+        function mb(i) { var v = parseFloat(i.value); return i.value.trim() === "" || !isFinite(v) ? null : Math.round(v * 1024); }
+        var b = { title: F.title.value.trim(), max_file_mb: mb(F.file), max_total_mb: mb(F.total) };
+        if ((b.max_file_mb !== null && b.max_file_mb < 1) || (b.max_total_mb !== null && b.max_total_mb < 1)) { toast("용량은 0.001 GB 이상으로 입력해 주세요"); return; }
+        if (b.max_file_mb !== null && b.max_total_mb !== null && b.max_file_mb > b.max_total_mb) { toast("파일당 용량이 전체 용량보다 클 수 없어요"); return; }
+        if (edit) {
+          if (f.exp !== T.iso(new Date(init.expires_at))) b.days = days;
+          b.max_rate_kbps = F.rate.value ? +F.rate.value : null; b.max_files = F.max.value ? +F.max.value : null;
+          if (f.pwOn) { if (pw) b.password = pw; } else if (init.has_password) b.password = null;
+          go.disabled = true;
+          jfetch("/api/upload-links/" + init.id, "PATCH", b).then(function () { toast("저장했어요"); S.close(); done(); }, function () { go.disabled = false; toast("저장하지 못했어요"); });
+          return;
+        }
+        b.folder_id = dest.id; b.days = days;
+        if (F.album.value) b.album_id = +F.album.value; if (F.rate.value) b.max_rate_kbps = +F.rate.value;
+        if (F.max.value) b.max_files = +F.max.value; if (pw) b.password = pw;
+        go.disabled = true;
+        jfetch("/api/upload-links", "POST", b).then(function (r) {
+          var url = location.origin + r.path; S.body.textContent = ""; S.foot.textContent = "";
+          body.appendChild(el("p", "up-f-n", "링크를 만들었어요. 복사해서 전해 주세요. 주소는 내 공유 링크에서 다시 복사할 수도 있어요."));
+          var u = el("input", "ft-in"); u.readOnly = true; u.value = url; u.onfocus = function () { u.select(); }; body.appendChild(u);
+          var cp = el("button", "up-go", "링크 복사"); cp.type = "button";
+          cp.onclick = function () { (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { toast("복사했어요"); }, function () { u.select(); try { D.execCommand("copy"); toast("복사했어요"); } catch (e) { toast("길게 눌러 복사해 주세요"); } }); };
+          S.foot.appendChild(cp);
+          if (navigator.share) { var sb = el("button", "up-more", "공유"); sb.type = "button"; sb.onclick = function () { navigator.share({ url: url, title: b.title || "사진 올리기" }).catch(function () {}); }; S.foot.appendChild(sb); }
+          done();
+        }, function (e) { go.disabled = false; toast(e.status === 422 ? "설정을 확인해 주세요" : e.status === 404 ? "이 폴더나 앨범에는 만들 수 없어요" : "만들지 못했어요"); });
+      };
+    }
+    function newLink(caps, done) { linkScreen(caps, null, done); }
+    T.uploadLinkEdit = function (l, done) {
+      jfetch("/api/upload-links").then(function (r) { lkCaps = r.caps || lkCaps; }, function () {}).then(function () { linkScreen(lkCaps, l, done || function () {}); });
+    };
+
+    /* ---- 업로드 대기열 ---- */
+    T.uploadQueue = function () {
+      if (D.querySelector(".up-queue")) return;
+      var S = screen("업로드", "up-queue"), cnt = el("span", "up-cnt"), sub = el("div", "up-sub"), subT = el("span", "up-sub-t", "업로드 대기열"), sum = el("div", "up-sum"), list = el("div", "up-files");
+      var clr = el("button", "up-clr"), add2 = el("button", "up-go", "업로드"), req = el("button", "up-more up-req", "업로드 요청 링크 만들기");
+      clr.type = "button"; add2.type = "button"; req.type = "button";
+      clr.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>완료 항목 지우기</span>';
+      /* 0.81.0: 항목 수는 대기열 제목 옆에. (우상단 새 폴더 단추는 사용자 요청으로 뺐다. 새 폴더는 올릴 폴더 고르기 창에서 만든다) */
+      subT.appendChild(cnt);
+      sub.appendChild(subT); sub.appendChild(clr); S.body.appendChild(sub); S.body.appendChild(sum); S.body.appendChild(list); S.foot.appendChild(add2); S.foot.appendChild(req);
+      clr.onclick = function () { jobs = jobs.filter(function (j) { return j.state === "wait" || j.state === "run" || j.state === "fail"; }); draw(); emit(); };
+      /* 0.62.0: 하단 "업로드" 는 사진 올리기 화면을 연다. 올릴 곳은 지금 보던 폴더. */
+      add2.onclick = function () { var tab = (D.querySelector(".gx-hpill") || {}).dataset, st = fxMem.stack; T.upload({ folder: tab && tab.tab === "folder" && st && st.length ? st[st.length - 1] : null }); };
+      req.onclick = function () { T.uploadLinkNew(); };
+      var rows = {};
+      function draw() {
+        var tot = 0, got = 0, sp = 0, nrun = 0, nwait = 0, ndone = 0, nfail = 0;
+        jobs.forEach(function (j) { tot += j.file.size; got += j.state === "done" ? j.file.size : Math.min(j.loaded, j.file.size); if (j.state === "run") { sp += j.speed || 0; nrun++; } if (j.state === "wait") nwait++; if (j.state === "done") ndone++; if (j.state === "fail") nfail++; });
+        cnt.textContent = jobs.length + "개 항목"; clr.disabled = !ndone;
+        if (!jobs.length) { sum.textContent = ""; list.textContent = ""; var em = el("div", "gx-empty"); em.innerHTML = '<svg viewBox="0 0 24 24" width="72" height="72" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14l3-8h12l3 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5z M3 14h5l1 2h6l1-2h5"/></svg>'; em.appendChild(el("p", "", "올리는 파일이 없어요")); list.appendChild(em); rows = {}; return; }
+        var oe = list.querySelector(".gx-empty"); if (oe) oe.remove();
+        var pct = tot ? Math.round(got * 100 / tot) : 0, eta = sp > 0 ? (tot - got) / sp : NaN;
+        sum.textContent = "";
+        var a = el("div", "up-sum-t", (nrun + nwait ? "업로드 중 " : "") + ndone + " / " + jobs.length + "개 완료" + (nfail ? " · 실패 " + nfail : "")), bar = el("div", "up-bar"), fill = el("i"); fill.style.width = pct + "%"; bar.appendChild(fill);
+        var b = el("div", "up-sum-s", fmt(got) + " / " + fmt(tot) + " · " + pct + "%" + (sp ? " · " + fmt(sp) + "/초" : "") + (eta ? " · 약 " + dur(eta) + " 남음" : ""));
+        sum.appendChild(a); sum.appendChild(bar); sum.appendChild(b);
+        var seen = {};
+        jobs.forEach(function (j) {
+          seen[j.id] = 1; var r = rows[j.id];
+          if (!r) {
+            var row = el("div", "up-file"), th = el("div", "up-th"), mid = el("div", "up-fm"), nm = el("div", "up-fn", j.file.name), st = el("div", "up-fs"), bar2 = el("div", "up-bar up-bar-s"), f2 = el("i"), act = el("button", "up-rm");
+            th.innerHTML = kind(j.file); act.type = "button"; bar2.appendChild(f2); mid.appendChild(nm); mid.appendChild(st); mid.appendChild(bar2); row.appendChild(th); row.appendChild(mid); row.appendChild(act);
+            act.onclick = function () { if (j.state === "run" && j.xhr) j.xhr.abort(); else if (j.state === "wait") { j.state = "cancel"; } else if (j.state === "fail") { j.state = "wait"; j.tries = 0; j.err = ""; pump(); } else jobs = jobs.filter(function (q) { return q !== j; }); emit(); draw(); };
+            list.insertBefore(row, list.firstChild); r = rows[j.id] = { row: row, st: st, f: f2, act: act };
+          }
+          var p = j.state === "done" ? 1 : j.total ? j.loaded / j.total : 0, txt;
+          if (j.state === "run") txt = fmt(j.file.size) + " · " + Math.round(p * 100) + "%" + (j.speed ? " · " + fmt(j.speed) + "/초" : ""); else if (j.state === "wait") txt = fmt(j.file.size) + " · 대기" + (j.err ? " · " + j.err : ""); else if (j.state === "done") txt = fmt(j.file.size) + (j.saved ? " · 완료 · 라이브 포토로 저장" : " · 완료"); else if (j.state === "cancel") txt = fmt(j.file.size) + " · 취소됨"; else txt = fmt(j.file.size) + " · " + j.err;
+          r.st.textContent = txt; r.f.style.width = Math.round(p * 100) + "%"; r.row.className = "up-file up-" + j.state;
+          r.act.textContent = j.state === "run" || j.state === "wait" ? "취소" : j.state === "fail" ? "재시도" : "지우기"; r.act.setAttribute("aria-label", r.act.textContent);
+        });
+        Object.keys(rows).forEach(function (k) { if (!seen[k]) { rows[k].row.remove(); delete rows[k]; } });
+      }
+      listeners.push(draw); S.onClose(function () { listeners = listeners.filter(function (f) { return f !== draw; }); });
+      draw();
+    };
+
+    /* ---- 떠 있는 진행 표시 (올리는 중에만) ---- */
+    var chipEl = null;
+    function chip() {
+      var L = live();
+      if (!L.length) { if (chipEl) { chipEl.remove(); chipEl = null; } return; }
+      if (!chipEl) { chipEl = el("button", "up-chip"); chipEl.type = "button"; chipEl.onclick = function () { T.uploadQueue(); }; D.body.appendChild(chipEl); }
+      var tot = 0, got = 0; jobs.forEach(function (j) { if (j.state === "cancel") return; tot += j.file.size; got += j.state === "done" ? j.file.size : Math.min(j.loaded, j.file.size); });
+      var pct = tot ? Math.round(got * 100 / tot) : 0;
+      chipEl.textContent = "⬆ 업로드 중 " + L.length + "개 · " + pct + "%"; chipEl.style.setProperty("--p", pct + "%");
+    }
+
+    /* ---- 프로필 메뉴의 '업로드' ---- */
+    function menuEntry() {
+      D.querySelectorAll(".gx-menu").forEach(function (m) {
+        if (m.querySelector("[data-up-queue]")) return;
+        var items = m.querySelectorAll(".gx-menu-item"), ref = items[items.length - 1] || null;
+        var b = el("button", "gx-menu-item up-menu-i"); b.type = "button"; b.setAttribute("role", "menuitem"); b.setAttribute("data-up-queue", "1");
+        var ic = ref && ref.querySelector("svg"); b.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>업로드</span><em class="up-menu-n"></em>';
+        if (ic) { b.firstChild.setAttribute("class", ic.getAttribute("class") || ""); b.firstChild.setAttribute("width", ic.getAttribute("width") || "20"); b.firstChild.setAttribute("height", ic.getAttribute("height") || "20"); }
+        var n = live().length; b.lastChild.textContent = n ? n + "개 진행 중" : "";
+        /* 0.62.0: 항상 업로드 화면(대기열)을 연다. 올리기·올리기 요청은 그 화면 아래 단추. */
+        b.onclick = function (e) { e.stopPropagation(); T.uploadQueue(); };
+        m.appendChild(b);
+      });
+    }
+    new MutationObserver(menuEntry).observe(D.documentElement, { childList: true, subtree: true }); menuEntry();
+  }
+}

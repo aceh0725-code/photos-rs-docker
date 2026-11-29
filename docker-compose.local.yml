@@ -1,0 +1,20 @@
+# 시놀로지 없이 단독으로 쓸 때 함께 읽는 덧붙임 파일.
+# .env 에 COMPOSE_FILE=docker-compose.yml:docker-compose.local.yml 한 줄을 적으면 'docker compose up -d' 가 두 파일을 같이 읽는다.
+#
+# 하는 일
+# 1. 로그인을 앱 계정만으로 한다 (AUTH_MODE=local). "Synology 계정으로 로그인" 버튼이 없고, 처음 접속한 사람이 관리자 계정을 만든다.
+# 2. 사진은 앱 폴더(./library, docker-compose.yml 이 기본으로 연결한다)만 쓴다.
+#      ./library/<아이디>   계정별 개인 사진 (업로드가 여기의 Uploads/<연-월> 로 들어간다). 앱 폴더에는 개인 폴더만 둔다.
+#    다른 곳에 두려면 .env 에 LIBRARY_DIR=/경로 를 적는다.
+# 3. 시놀로지 폴더(/volume1/photo, /volume1/homes)를 연결하지 않는다: docker-compose.yml 이 그 자리에 연결하는 것을
+#    같은 컨테이너 경로로 다시 적어 앱 폴더 안의 폴더로 바꿔 끼운다 (앱은 이 두 경로를 쓰지 않는다).
+services:
+  worker:
+    environment:
+      AUTH_MODE: local
+    volumes:
+      - ${LIBRARY_DIR:-./library}:/mnt/nas/photo:ro
+      - ${LIBRARY_DIR:-./library}:/mnt/nas/homes:ro
+  api:
+    environment:
+      AUTH_MODE: local

@@ -1,0 +1,36 @@
+# 비밀값·개인 설정 (절대 올리지 않는다)
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# 앱 데이터 (DB, 미리보기 이미지, 지도 데이터)
+pgdata/
+derivatives/
+geo/
+cache/
+dev-data/
+# 단독 실행의 사진 폴더 (docker-compose.local.yml)
+/library/
+
+# 빌드·테스트 부산물
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+*.log
+*.zip
+.DS_Store
+upload-tmp/
+
+# Rust 빌드 부산물
+backend/target/
+backups
+
+# 빌드 결과물 (tools/release.sh 가 다시 만든다. 저장소에는 올리지 않고 릴리스 zip 에만 넣는다)
+web/dist/
+web-src/dist/
+backend/bin/

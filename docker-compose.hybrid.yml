@@ -1,0 +1,4 @@
+# 0.76.0 부터 필요 없는 파일입니다. 앱 계정과 앱 폴더(./library)는 docker-compose.yml 의 기본값이 됐습니다.
+# 0.75.0 에서 .env 에 COMPOSE_FILE=docker-compose.yml:docker-compose.hybrid.yml 을 적어 둔 설치가 그대로 켜지도록 빈 파일로 남겨 둡니다.
+# 그 줄은 지워도 됩니다.
+services: {}
