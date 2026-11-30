@@ -115,6 +115,13 @@ impl Ex {
     fn field(&self, tag: exif::Tag) -> Option<&exif::Field> {
         self.0.as_ref()?.get_field(tag, exif::In::PRIMARY)
     }
+    /// 해석하지 않은 바이트 값 (MakerNote). Exif 하위 IFD 의 값이다.
+    pub fn bytes(&self, tag: exif::Tag) -> Option<&[u8]> {
+        match &self.field(tag)?.value {
+            exif::Value::Undefined(v, _) => Some(v),
+            _ => None,
+        }
+    }
     pub fn has(&self, tag: exif::Tag) -> bool {
         self.field(tag).is_some()
     }
@@ -255,8 +262,13 @@ fn io_err(e: std::io::Error) -> JobErr {
     }
 }
 
-/// 라이브 포토로 바꾼 갤럭시 사진은 파일에 Make=Apple 로 적혀 있다. 화면·카메라 필터는 삼성으로 둔다.
-fn still_make(make: Option<String>, model: Option<String>) -> Option<String> {
+/// 라이브 포토로 바꾼 사진은 파일에 Make=Apple 로 적혀 있다. 화면·카메라 필터는 원래 제조사로 둔다.
+fn still_make(make: Option<String>, model: Option<String>, maker_note: Option<&[u8]>) -> Option<String> {
+    if make.as_deref() == Some("Apple") {
+        if let Some(m) = maker_note.and_then(crate::livemotion::original_make) {
+            return Some(m);
+        }
+    }
     match (make.as_deref(), model.as_deref()) {
         (Some("Apple"), Some(m)) if crate::livemotion::is_galaxy_model(m) => Some("samsung".into()),
         _ => make,
@@ -285,7 +297,7 @@ pub fn extract_image(path: &Path, default_tz: &Tz) -> Result<Meta, JobErr> {
         height: int4(Some(h as i64)),
         orientation,
         capture_time: ctime,
-        camera_make: still_make(text(ex.s(exif::Tag::Make)), text(ex.s(exif::Tag::Model))),
+        camera_make: still_make(text(ex.s(exif::Tag::Make)), text(ex.s(exif::Tag::Model)), ex.bytes(exif::Tag::MakerNote)),
         camera_model: text(ex.s(exif::Tag::Model)),
         lens_model: text(ex.s(exif::Tag::LensModel)),
         iso: int4(ex.int(exif::Tag::PhotographicSensitivity)),

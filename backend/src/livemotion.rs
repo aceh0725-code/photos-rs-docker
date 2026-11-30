@@ -317,6 +317,10 @@ fn exif_tiff_range(heic: &[u8]) -> Option<std::ops::Range<usize>> {
 }
 
 fn heic_exif_tiff(heic: &[u8]) -> R<Vec<u8>> {
+    if is_jpeg(heic) {
+        let seg = jpeg_segment(heic, 0xE1, b"Exif\0\0").ok_or_else(|| ConvertError("Exif 없음".into()))?;
+        return Ok(heic[seg.start + 10..seg.end].to_vec());
+    }
     let tops = parse_boxes(heic, 0, None)?;
     let mt = tops.iter().find(|t| t.typ == "meta").ok_or_else(|| ConvertError("meta 없음".into()))?;
     let m = Meta::new(heic, mt)?;
@@ -466,7 +470,15 @@ fn tmpdir() -> R<tempfile::TempDir> {
     tempfile::tempdir().map_err(|e| ConvertError(format!("임시 폴더: {e}")))
 }
 
-/// 갤럭시 MP4 -> 아이폰 라이브 포토 MOV
+/// HEVC 영상에만 hvc1 표시를 붙인다 (아이폰은 hev1 을 못 튼다). H.264 에 붙이면 ffmpeg 가 실패한다.
+/// "-i <입력>" 바로 뒤에 넣어도 출력 선택 항목이 된다.
+fn hevc_tag(args: &mut Vec<String>, video: &[u8]) {
+    if find_bytes(video, b"hvcC").is_some() {
+        args.splice(2..2, ["-tag:v".to_string(), "hvc1".to_string()]);
+    }
+}
+
+/// 모션 포토 MP4 -> 아이폰 라이브 포토 MOV
 pub fn mp4_to_mov(mp4: &[u8], ident: &str, info: &ExifInfo, still_us: Option<i64>) -> R<Vec<u8>> {
     let d = tmpdir()?;
     let a = d.path().join("a.mp4");
@@ -481,8 +493,6 @@ pub fn mp4_to_mov(mp4: &[u8], ident: &str, info: &ExifInfo, still_us: Option<i64
         "0:a?",
         "-c",
         "copy",
-        "-tag:v",
-        "hvc1",
         "-f",
         "mov",
         "-movflags",
@@ -492,6 +502,7 @@ pub fn mp4_to_mov(mp4: &[u8], ident: &str, info: &ExifInfo, still_us: Option<i64
     .iter()
     .map(|s| s.to_string())
     .collect();
+    hevc_tag(&mut args, mp4);
     args.push(format!("com.apple.quicktime.content.identifier={ident}"));
     for m in [
         "com.apple.quicktime.live-photo.auto=1",
@@ -551,8 +562,6 @@ pub fn mov_to_mp4(mov: &[u8], info: &ExifInfo) -> R<Vec<u8>> {
         "0:a?",
         "-c:v",
         "copy",
-        "-tag:v",
-        "hvc1",
         "-c:a",
         "aac",
         "-b:a",
@@ -565,6 +574,7 @@ pub fn mov_to_mp4(mov: &[u8], info: &ExifInfo) -> R<Vec<u8>> {
     .iter()
     .map(|s| s.to_string())
     .collect();
+    hevc_tag(&mut args, mov);
     args.extend(meta_args(&info, false));
     args.extend(["-f".to_string(), "mp4".to_string(), o.to_str().unwrap().to_string()]);
     ffmpeg(&args, 120)?;
@@ -769,16 +779,31 @@ pub(crate) fn tiff_set_apple_makernote(tiff: &[u8], ident: &str) -> R<Vec<u8>> {
             }
         }
     }
-    let mut s = ident.as_bytes().to_vec();
-    s.push(0);
+    let make = tiff_make(tiff).filter(|m| m != "Apple" && !m.is_empty());
+    let mut tags: Vec<(u16, Vec<u8>)> = vec![(0x11, [ident.as_bytes(), b"\0"].concat())];
+    if let Some(m) = &make {
+        tags.push((ORIG_MAKE_TAG, [m.as_bytes(), b"\0"].concat()));
+    }
     let mut mn = b"Apple iOS\0\0\x01MM".to_vec();
-    mn.extend_from_slice(&1u16.to_be_bytes());
-    mn.extend_from_slice(&0x11u16.to_be_bytes());
-    mn.extend_from_slice(&2u16.to_be_bytes());
-    mn.extend_from_slice(&(s.len() as u32).to_be_bytes());
-    mn.extend_from_slice(&(14u32 + 2 + 12 + 4).to_be_bytes());
+    mn.extend_from_slice(&(tags.len() as u16).to_be_bytes());
+    let mut data_at = 14 + 2 + 12 * tags.len() + 4;
+    let mut data = Vec::new();
+    for (tag, v) in &tags {
+        mn.extend_from_slice(&tag.to_be_bytes());
+        mn.extend_from_slice(&2u16.to_be_bytes());
+        mn.extend_from_slice(&(v.len() as u32).to_be_bytes());
+        if v.len() <= 4 {
+            let mut inline = [0u8; 4];
+            inline[..v.len()].copy_from_slice(v);
+            mn.extend_from_slice(&inline);
+        } else {
+            mn.extend_from_slice(&(data_at as u32).to_be_bytes());
+            data.extend_from_slice(v);
+            data_at += v.len();
+        }
+    }
     mn.extend_from_slice(&0u32.to_be_bytes());
-    mn.extend_from_slice(&s);
+    mn.extend_from_slice(&data);
     let mn_off = out.len();
     out.extend_from_slice(&mn);
     if out.len() % 2 == 1 {
@@ -800,45 +825,112 @@ pub(crate) fn tiff_set_apple_makernote(tiff: &[u8], ident: &str) -> R<Vec<u8>> {
     out.extend_from_slice(&w32(0));
     let Some(p) = exif_ptr_pos else { return ce("Exif 에 ExifIFD 가 없어요") };
     out[p..p + 4].copy_from_slice(&w32(new_ifd as u32));
+    // Synology Photos 는 제조사가 Apple 인 사진만 같은 이름의 MOV 와 라이브 포토로 묶었다.
+    if make.is_some() {
+        if let Some((entry, n, _)) = make_entry(&out) {
+            if n >= 6 {
+                tiff_swap_make(&mut out, make.as_deref().unwrap_or(""), "Apple");
+            } else {
+                // 원래 자리가 좁으면 끝에 새로 쓰고 가리킨다
+                if out.len() % 2 == 1 {
+                    out.push(0);
+                }
+                let at = out.len() as u32;
+                out.extend_from_slice(b"Apple\0");
+                out[entry + 4..entry + 8].copy_from_slice(&w32(6));
+                out[entry + 8..entry + 12].copy_from_slice(&w32(at));
+            }
+        }
+    }
     Ok(out)
 }
 
 /// 영상을 떼어 낸 사진에서 모션 포토 표식을 같은 길이의 공백으로 지운다 (항목 위치가 안 바뀐다).
 /// 표식이 남으면 다른 앱이 없는 영상을 재생하려 한다.
 fn strip_motion_xmp(b: &mut [u8]) {
-    let attr = regex::bytes::Regex::new(r#"GCamera:MotionPhoto\w*="[^"]*""#).expect("regex");
+    let attr = regex::bytes::Regex::new(r#"(?:GCamera|Camera):(?:MotionPhoto|MicroVideo)\w*="[^"]*""#).expect("regex");
+    let elem = regex::bytes::Regex::new(r"(?s-u)<(?:GCamera|Camera):(?:MotionPhoto|MicroVideo)\w*>[^<]*</(?:GCamera|Camera):\w+>").expect("regex");
     let li = regex::bytes::Regex::new(r"(?s-u)<rdf:li\b.*?</rdf:li>").expect("regex");
     let mut cut: Vec<_> = attr.find_iter(b).map(|m| m.range()).collect();
+    cut.extend(elem.find_iter(b).map(|m| m.range()));
     cut.extend(li.find_iter(b).filter(|m| find_bytes(m.as_bytes(), b"video/mp4").is_some()).map(|m| m.range()));
     for r in cut {
         b[r].fill(b' ');
     }
 }
 
+/// Apple MakerNote 안에 원래 제조사를 적어 두는 칸 (Apple 이 쓰지 않는 번호). 되돌릴 때와 화면 표시에 쓴다.
+const ORIG_MAKE_TAG: u16 = 0xF001;
+
+fn tiff_num(t: &[u8], o: usize, n: usize) -> Option<usize> {
+    let s = t.get(o..o.checked_add(n)?)?;
+    let f = |a: usize, x: &u8| (a << 8) | *x as usize;
+    Some(if t.starts_with(b"MM") { s.iter().fold(0, f) } else { s.iter().rev().fold(0, f) })
+}
+
+/// IFD 안에서 태그의 칸 위치
+fn ifd_entry(t: &[u8], ifd: usize, tag: usize) -> Option<usize> {
+    (0..tiff_num(t, ifd, 2)?).map(|i| ifd + 2 + 12 * i).find(|e| tiff_num(t, *e, 2) == Some(tag))
+}
+
+/// IFD0 의 Make: (칸 위치, 글자 수, 값 위치)
+fn make_entry(t: &[u8]) -> Option<(usize, usize, usize)> {
+    let e = ifd_entry(t, tiff_num(t, 4, 4)?, 0x010F)?;
+    let n = tiff_num(t, e + 4, 4)?;
+    let off = if n <= 4 { e + 8 } else { tiff_num(t, e + 8, 4)? };
+    Some((e, n, off))
+}
+
+fn tiff_make(t: &[u8]) -> Option<String> {
+    let (_, n, off) = make_entry(t)?;
+    let v = t.get(off..off.checked_add(n)?)?;
+    Some(String::from_utf8_lossy(v.split(|c| *c == 0).next()?).trim().to_string())
+}
+
 /// IFD0 의 Make 가 `from` 이면 같은 자리에 `to` 를 쓴다. 자리가 모자라면 그대로 둔다.
 fn tiff_swap_make(tiff: &mut [u8], from: &str, to: &str) {
-    let big = tiff.starts_with(b"MM");
-    let num = |t: &[u8], o: usize, n: usize| -> Option<usize> {
-        let s = t.get(o..o + n)?;
-        let f = |a: usize, x: &u8| (a << 8) | *x as usize;
-        Some(if big { s.iter().fold(0, f) } else { s.iter().rev().fold(0, f) })
-    };
-    let Some(ifd0) = num(tiff, 4, 4) else { return };
-    for i in 0..num(tiff, ifd0, 2).unwrap_or(0) {
-        let e = ifd0 + 2 + 12 * i;
-        if num(tiff, e, 2) != Some(0x010F) {
+    if tiff_make(tiff).as_deref() != Some(from) {
+        return;
+    }
+    let Some((_, n, off)) = make_entry(tiff) else { return };
+    if n <= 4 || n <= to.len() {
+        return;
+    }
+    let Some(v) = tiff.get_mut(off..off + n) else { return };
+    v.fill(0);
+    v[..to.len()].copy_from_slice(to.as_bytes());
+}
+
+/// Apple MakerNote 에 적어 둔 원래 제조사
+pub(crate) fn original_make(mn: &[u8]) -> Option<String> {
+    if !mn.starts_with(b"Apple iOS\0") {
+        return None;
+    }
+    let n = u16::from_be_bytes(mn.get(14..16)?.try_into().ok()?) as usize;
+    for i in 0..n {
+        let e = 16 + 12 * i;
+        if u16::from_be_bytes(mn.get(e..e + 2)?.try_into().ok()?) != ORIG_MAKE_TAG {
             continue;
         }
-        let (Some(n), Some(off)) = (num(tiff, e + 4, 4), num(tiff, e + 8, 4)) else { return };
-        if n <= 4 || n <= to.len() {
-            return;
-        }
-        let Some(v) = tiff.get_mut(off..off + n) else { return };
-        if v.split(|c| *c == 0).next() == Some(from.as_bytes()) {
-            v.fill(0);
-            v[..to.len()].copy_from_slice(to.as_bytes());
-        }
-        return;
+        let len = be32(mn, e + 4).ok()? as usize;
+        let off = if len <= 4 { e + 8 } else { be32(mn, e + 8).ok()? as usize };
+        let v = mn.get(off..off.checked_add(len)?)?;
+        return Some(String::from_utf8_lossy(v.split(|c| *c == 0).next()?).into_owned()).filter(|m| !m.is_empty());
+    }
+    None
+}
+
+/// 라이브 포토로 바꾸며 Apple 로 적었던 제조사를 되돌린다. 아이폰 사진은 그대로다.
+fn restore_make(tiff: &mut [u8], model: &str) {
+    let noted = (|| {
+        let ex = ifd_entry(tiff, tiff_num(tiff, 4, 4)?, 0x8769)?;
+        let e = ifd_entry(tiff, tiff_num(tiff, ex + 8, 4)?, 0x927C)?;
+        let (n, off) = (tiff_num(tiff, e + 4, 4)?, tiff_num(tiff, e + 8, 4)?);
+        original_make(tiff.get(off..off.checked_add(n)?)?)
+    })();
+    // 0.82.11·0.83.0 에서 바꾼 갤럭시 사진에는 적어 둔 값이 없다
+    if let Some(m) = noted.or_else(|| is_galaxy_model(model).then(|| "samsung".to_string())) {
+        tiff_swap_make(tiff, "Apple", &m);
     }
 }
 
@@ -864,9 +956,6 @@ pub fn galaxy_to_live(heic: &[u8]) -> R<(Vec<u8>, Vec<u8>, String)> {
     let toff = be32(&raw, 0)? as usize;
     let tiff = raw.get(4 + toff..).ok_or_else(|| ConvertError("Exif 짧음".into()))?;
     let new_tiff = tiff_set_apple_makernote(tiff, &ident)?;
-    let mut new_tiff = new_tiff;
-    // Synology Photos 는 제조사가 Apple 인 사진만 같은 이름의 MOV 와 라이브 포토로 묶었다.
-    tiff_swap_make(&mut new_tiff, "samsung", "Apple");
     let new_raw = cat(&[&(toff as u32).to_be_bytes(), &raw[4..4 + toff], &new_tiff]);
     let mut out = photo.clone();
     strip_motion_xmp(&mut out);
@@ -929,6 +1018,146 @@ pub fn sefd_box(video_off: u32, video_len: u32, autoplay: Option<&[u8]>) -> Vec<
     mkbox("sefd", &cat(&[&d, &sefh, &tail]))
 }
 
+// ---------------------------------------------------------------- JPEG 모션 포토
+
+fn is_jpeg(b: &[u8]) -> bool {
+    b.starts_with(&[0xFF, 0xD8])
+}
+
+/// 그림 데이터(SOS) 앞의 구간 가운데 `marker` 이고 `head` 로 시작하는 것 (마커부터 끝까지)
+fn jpeg_segment(b: &[u8], marker: u8, head: &[u8]) -> Option<std::ops::Range<usize>> {
+    let mut i = 2;
+    while i + 4 <= b.len() && b[i] == 0xFF {
+        let m = b[i + 1];
+        if m == 0xFF {
+            i += 1;
+            continue;
+        }
+        if m == 0xDA || m == 0xD9 {
+            break;
+        }
+        let end = i + 2 + u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+        if end < i + 4 || end > b.len() {
+            break;
+        }
+        if m == marker && b[i + 4..end].starts_with(head) {
+            return Some(i..end);
+        }
+        i = end;
+    }
+    None
+}
+
+fn jpeg_app1(payload: &[u8]) -> R<Vec<u8>> {
+    let len = u16::try_from(payload.len() + 2).map_err(|_| ConvertError("JPEG 구간이 너무 커요".into()))?;
+    Ok(cat(&[&[0xFF, 0xE1], &len.to_be_bytes(), payload]))
+}
+
+/// `at` 자리의 `old` 바이트를 `new` 로 바꾼다. 뒤에 붙은 그림(HDR 게인맵 등)의 위치를 적은 MPF 표도 함께 고친다.
+fn jpeg_splice(b: &[u8], at: std::ops::Range<usize>, new: &[u8]) -> Vec<u8> {
+    let delta = new.len() as i64 - at.len() as i64;
+    let mut out = cat(&[&b[..at.start], new, &b[at.end..]]);
+    let Some(mpf) = jpeg_segment(b, 0xE2, b"MPF\0") else { return out };
+    let before = mpf.start < at.start;
+    let base = if before { mpf.start } else { (mpf.start as i64 + delta) as usize } + 8;
+    let fix = (|| {
+        let t = out.get(base..)?;
+        let big = t.starts_with(b"MM");
+        let e = ifd_entry(t, tiff_num(t, 4, 4)?, 0xB002)?;
+        let (bytes, off) = (tiff_num(t, e + 4, 4)?, tiff_num(t, e + 8, 4)?);
+        let mut edits = Vec::new();
+        for i in 0..bytes / 16 {
+            let row = off + 16 * i;
+            // 첫 그림은 크기가, MPF 보다 앞에서 길이가 바뀌지 않았다면 나머지 그림은 위치가 달라진다
+            let field = if i == 0 { row + 4 } else { row + 8 };
+            if i == 0 || before {
+                let v = (tiff_num(t, field, 4)? as i64 + delta) as u32;
+                edits.push((base + field, if big { v.to_be_bytes() } else { v.to_le_bytes() }));
+            }
+        }
+        Some(edits)
+    })();
+    for (pos, v) in fix.unwrap_or_default() {
+        if let Some(d) = out.get_mut(pos..pos + 4) {
+            d.copy_from_slice(&v);
+        }
+    }
+    out
+}
+
+/// JPEG 모션 포토의 사진 부분과 영상 -> (아이폰용 JPEG, MOV, 식별자)
+fn jpeg_to_live(photo: &[u8], mp4: &[u8], still_us: Option<i64>) -> R<(Vec<u8>, Vec<u8>, String)> {
+    // 사진 끝(EOI) 뒤에 남는 삼성 꼬리표 조각은 버린다
+    let end = rfind_bytes(photo, &[0xFF, 0xD9]).ok_or_else(|| ConvertError("JPEG 끝이 없어요".into()))? + 2;
+    let mut still = photo[..end].to_vec();
+    strip_motion_xmp(&mut still);
+    let seg = jpeg_segment(&still, 0xE1, b"Exif\0\0").ok_or_else(|| ConvertError("Exif 없음".into()))?;
+    let ident = uuid::Uuid::new_v4().to_string().to_uppercase();
+    let info = exif_info(&still);
+    let tiff = tiff_set_apple_makernote(&still[seg.start + 10..seg.end], &ident)?;
+    let app1 = jpeg_app1(&cat(&[b"Exif\0\0", &tiff]))?;
+    let out = jpeg_splice(&still, seg, &app1);
+    let mov = mp4_to_mov(mp4, &ident, &info, still_us)?;
+    Ok((out, mov, ident))
+}
+
+/// 아이폰식 JPEG(+MOV 에서 바꾼 MP4) -> 구글 규격 모션 포토 JPEG (XMP 표식 + 끝에 MP4)
+fn live_to_motion_jpeg(jpeg: &[u8], mp4: &[u8], still_us: i64) -> R<Vec<u8>> {
+    let mut still = jpeg.to_vec();
+    let model = exif_info(&still).model;
+    if let Some(seg) = jpeg_segment(&still, 0xE1, b"Exif\0\0") {
+        restore_make(&mut still[seg.start + 10..seg.end], &model);
+    }
+    Ok(cat(&[&jpeg_motion_xmp(&still, mp4.len(), still_us)?, mp4]))
+}
+
+/// 사진의 XMP 에 모션 포토 표식을 넣는다. XMP 가 없으면 새로 만든다. 이미 목록(HDR 게인맵)이 있으면 영상 항목만 더한다.
+fn jpeg_motion_xmp(still: &[u8], video_len: usize, ts_us: i64) -> R<Vec<u8>> {
+    const HEAD: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+    let full = String::from_utf8(xmp(video_len, ts_us)).map_err(|e| ConvertError(e.to_string()))?.replace("image/heic", "image/jpeg");
+    let Some(seg) = jpeg_segment(still, 0xE1, HEAD) else {
+        let at = jpeg_segment(still, 0xE1, b"Exif\0\0").map_or(2, |r| r.end);
+        return Ok(jpeg_splice(still, at..at, &jpeg_app1(&cat(&[HEAD, full.as_bytes()]))?));
+    };
+    let mut text = String::from_utf8(still[seg.start + 4 + HEAD.len()..seg.end].to_vec()).map_err(|_| ConvertError("XMP 가 글자가 아니에요".into()))?;
+    // 새 설명 덩어리: 위에서 만든 XMP 의 rdf:Description 그대로
+    let from = full.find("<rdf:Description").ok_or_else(|| ConvertError("XMP".into()))?;
+    let to = full.find("</rdf:RDF>").ok_or_else(|| ConvertError("XMP".into()))?;
+    let mut block = full[from..to].to_string();
+    let listed = text.find("Container:Directory").and_then(|d| text[d..].find("</rdf:Seq>").map(|i| d + i));
+    if let Some(at) = listed {
+        let li = format!(
+            r#"<rdf:li rdf:parseType="Resource"><Container:Item xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" Item:Mime="video/mp4" Item:Semantic="MotionPhoto" Item:Length="{video_len}" Item:Padding="0"/></rdf:li>"#
+        );
+        text.insert_str(at, &li);
+        let dir = block.find("<Container:Directory>").ok_or_else(|| ConvertError("XMP".into()))?;
+        let dir_end = block.find("</Container:Directory>").ok_or_else(|| ConvertError("XMP".into()))? + "</Container:Directory>".len();
+        block.replace_range(dir..dir_end, "");
+    }
+    let at = text.rfind("</rdf:RDF>").ok_or_else(|| ConvertError("XMP 모양이 달라요".into()))?;
+    text.insert_str(at, &block);
+    Ok(jpeg_splice(still, seg, &jpeg_app1(&cat(&[HEAD, text.as_bytes()]))?))
+}
+
+/// 모션 포토(HEIC 의 mpvd, 또는 JPEG) -> (아이폰용 사진, MOV, 식별자). 모션 포토가 아니면 None.
+pub fn motion_to_live(photo: &[u8]) -> R<Option<(Vec<u8>, Vec<u8>, String)>> {
+    if !is_jpeg(photo) {
+        return match read_galaxy(photo)? {
+            Some(_) => galaxy_to_live(photo).map(Some),
+            None => Ok(None),
+        };
+    }
+    // 영상 위치는 색인기와 같은 방법(XMP, 삼성 꼬리표)으로 찾는다
+    let d = tmpdir()?;
+    let p = d.path().join("m.jpg");
+    std::fs::write(&p, photo).map_err(|e| ConvertError(e.to_string()))?;
+    let m = crate::worker::motion::analyze(&p, "image", photo.len() as i64);
+    let (Some("embedded_range"), Some(off), Some(len)) = (m.source, m.offset, m.length) else { return Ok(None) };
+    let (off, len) = (off as usize, len as usize);
+    let video = photo.get(off..off + len).ok_or_else(|| ConvertError("영상 범위".into()))?;
+    jpeg_to_live(&photo[..off], video, m.still_us).map(Some)
+}
+
 // ---------------------------------------------------------------- 아이폰 -> 갤럭시
 
 pub fn apple_content_id(heic: &[u8]) -> Option<String> {
@@ -978,7 +1207,7 @@ fn autoplay_clip(mp4: &[u8]) -> R<Vec<u8>> {
     let a = d.path().join("a.mp4");
     let o = d.path().join("o.mp4");
     std::fs::write(&a, mp4).map_err(|e| ConvertError(e.to_string()))?;
-    let args: Vec<String> = [
+    let mut args: Vec<String> = [
         "-i",
         a.to_str().unwrap(),
         "-t",
@@ -987,8 +1216,6 @@ fn autoplay_clip(mp4: &[u8]) -> R<Vec<u8>> {
         "0:v:0",
         "-c",
         "copy",
-        "-tag:v",
-        "hvc1",
         "-brand",
         "mp42",
         "-f",
@@ -998,6 +1225,7 @@ fn autoplay_clip(mp4: &[u8]) -> R<Vec<u8>> {
     .iter()
     .map(|s| s.to_string())
     .collect();
+    hevc_tag(&mut args, mp4);
     ffmpeg(&args, 120)?;
     samsungize_mp4(&std::fs::read(&o).map_err(|e| ConvertError(e.to_string()))?, "SM-S948N")
 }
@@ -1008,15 +1236,10 @@ pub fn live_to_galaxy(heic: &[u8], mov: &[u8], still_us: Option<i64>, mp4_in: Op
         Some(m) => m,
         None => mov_to_mp4(mov, &exif_info(heic))?,
     };
-    let mp4 = samsungize_mp4(&mp4_raw, "SM-S948N")?;
-    let ap = match ap_in {
-        Some(a) => a,
-        None => autoplay_clip(&mp4)?,
-    };
     let still = match still_us {
         Some(s) => s,
         None => {
-            let d = duration_us(&mp4)? / 2;
+            let d = duration_us(&mp4_raw)? / 2;
             if d == 0 {
                 1_500_000
             } else {
@@ -1024,12 +1247,19 @@ pub fn live_to_galaxy(heic: &[u8], mov: &[u8], still_us: Option<i64>, mp4_in: Op
             }
         }
     };
-    // 라이브 포토로 바꾸며 Apple 로 적었던 갤럭시 사진은 제조사를 되돌린다.
+    if is_jpeg(heic) {
+        return live_to_motion_jpeg(heic, &mp4_raw, still);
+    }
+    let mp4 = samsungize_mp4(&mp4_raw, "SM-S948N")?;
+    let ap = match ap_in {
+        Some(a) => a,
+        None => autoplay_clip(&mp4)?,
+    };
+    // 라이브 포토로 바꾸며 Apple 로 적었던 사진은 제조사를 되돌린다.
     let mut heic = heic.to_vec();
-    if is_galaxy_model(&exif_info(&heic).model) {
-        if let Some(r) = exif_tiff_range(&heic) {
-            tiff_swap_make(&mut heic[r], "Apple", "samsung");
-        }
+    let model = exif_info(&heic).model;
+    if let Some(r) = exif_tiff_range(&heic) {
+        restore_make(&mut heic[r], &model);
     }
     let heic = &heic[..];
     let tops = parse_boxes(heic, 0, None)?;
@@ -1185,6 +1415,86 @@ mod tests {
         tiff_swap_make(&mut t, "samsung", "Apple"); // 이미 Apple 이면 그대로
         tiff_swap_make(&mut t, "Apple", "samsung");
         assert_eq!(t, orig);
+    }
+
+    /// II TIFF: IFD0 에 Make 와 ExifIFD(빈 칸 하나)
+    fn tiff(make: &str) -> Vec<u8> {
+        let n = make.len() + 1;
+        let mut t = b"II\x2a\0\x08\0\0\0\x02\0".to_vec();
+        let exif_at = 38u32;
+        let make_at = exif_at + 2 + 12 + 4;
+        t.extend_from_slice(&[0x0f, 0x01, 2, 0]);
+        t.extend_from_slice(&(n as u32).to_le_bytes());
+        if n <= 4 {
+            let mut v = [0u8; 4];
+            v[..make.len()].copy_from_slice(make.as_bytes());
+            t.extend_from_slice(&v);
+        } else {
+            t.extend_from_slice(&make_at.to_le_bytes());
+        }
+        t.extend_from_slice(&[0x69, 0x87, 4, 0, 1, 0, 0, 0]);
+        t.extend_from_slice(&exif_at.to_le_bytes());
+        t.extend_from_slice(&[0; 4]);
+        assert_eq!(t.len(), exif_at as usize);
+        t.extend_from_slice(&[1, 0, 0x03, 0x90, 2, 0, 2, 0, 0, 0, b'x', 0, 0, 0, 0, 0, 0, 0]);
+        t.extend_from_slice(make.as_bytes());
+        t.push(0);
+        t
+    }
+
+    #[test]
+    fn any_make_becomes_apple_and_comes_back() {
+        for make in ["samsung", "Google", "Xiaomi", "vivo", "LG"] {
+            let mut t = tiff_set_apple_makernote(&tiff(make), "00000000-1111-4000-8000-0123456789AB").unwrap();
+            assert_eq!(tiff_make(&t).as_deref(), Some("Apple"), "{make}");
+            restore_make(&mut t, "Some Model");
+            assert_eq!(tiff_make(&t).as_deref(), Some(make));
+        }
+        let mut iphone = tiff_set_apple_makernote(&tiff("Apple"), "00000000-1111-4000-8000-0123456789AB").unwrap();
+        restore_make(&mut iphone, "iPhone 17 Pro");
+        assert_eq!(tiff_make(&iphone).as_deref(), Some("Apple"));
+    }
+
+    #[test]
+    fn motion_xmp_goes_into_jpeg() {
+        let jpeg = [&[0xFF, 0xD8][..], &[0xFF, 0xDA, 0, 2, 1, 2], &[0xFF, 0xD9]].concat();
+        let out = jpeg_motion_xmp(&jpeg, 1234, 5).unwrap();
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains(r#"GCamera:MotionPhoto="1""#) && text.contains(r#"Item:Length="1234""#) && text.contains("image/jpeg"));
+        // HDR 목록이 이미 있으면 영상 항목만 더하고 목록은 하나
+        let old = br#"http://ns.adobe.com/xap/1.0/\0<x><rdf:RDF><Container:Directory><rdf:Seq><rdf:li>g</rdf:li></rdf:Seq></Container:Directory></rdf:RDF></x>"#;
+        let mut head = b"http://ns.adobe.com/xap/1.0/\0".to_vec();
+        head.extend_from_slice(&old[old.windows(3).position(|w| w == b"<x>").unwrap()..]);
+        let with = [&[0xFF, 0xD8][..], &jpeg_app1(&head).unwrap(), &jpeg[2..]].concat();
+        let out = String::from_utf8_lossy(&jpeg_motion_xmp(&with, 77, 5).unwrap()).into_owned();
+        assert_eq!(out.matches("<Container:Directory>").count(), 1);
+        assert!(out.contains(r#"Item:Length="77""#) && out.contains("<rdf:li>g</rdf:li>"));
+    }
+
+    #[test]
+    fn splice_keeps_mpf_sizes() {
+        // MPF: IFD 에 MPEntry(0xB002) 하나, 그림 두 장
+        let mut mpf = b"MPF\0MM\0\x2a\0\0\0\x08\0\x01\xb0\x02\0\x07\0\0\0\x20\0\0\0\x1a\0\0\0\0".to_vec();
+        for (size, off) in [(500u32, 0u32), (60, 400)] {
+            mpf.extend_from_slice(&[0; 4]);
+            mpf.extend_from_slice(&size.to_be_bytes());
+            mpf.extend_from_slice(&off.to_be_bytes());
+            mpf.extend_from_slice(&[0; 4]);
+        }
+        let seg = [&[0xFF, 0xE2][..], &(mpf.len() as u16 + 2).to_be_bytes(), &mpf].concat();
+        let b = [&[0xFF, 0xD8][..], &jpeg_app1(b"Exif\0\0aa").unwrap(), &seg, &[0xFF, 0xD9]].concat();
+        let at = jpeg_segment(&b, 0xE1, b"Exif\0\0").unwrap();
+        let rows = |o: &[u8]| {
+            let m = jpeg_segment(o, 0xE2, b"MPF\0").unwrap().start + 8 + 0x1a;
+            [m + 4, m + 20, m + 24].map(|p| be32(o, p).unwrap())
+        };
+        // MPF 앞에서 10바이트 늘면: 첫 그림 크기만 +10, 둘 사이 거리는 첫 그림이 늘어난 만큼
+        let out = jpeg_splice(&b, at, &jpeg_app1(b"Exif\0\0aaaaaaaaaaaa").unwrap());
+        assert_eq!(rows(&out), [510, 60, 400]);
+        // MPF 뒤에서 늘면 MPF 기준의 둘째 그림 위치도 밀린다
+        let end = b.len() - 2;
+        let out = jpeg_splice(&b, end..end, &[0; 10]);
+        assert_eq!(rows(&out), [510, 60, 410]);
     }
 
     #[test]

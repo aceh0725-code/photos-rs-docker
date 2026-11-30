@@ -3,7 +3,7 @@
   import { upPref, upPrefSet, UP_LIVE, UP_SKIP } from "../lib/core/upprefs.js";
 
   const ROWS = [
-    [UP_LIVE, "라이브 포토로 저장", "갤럭시 모션 포토를 아이폰 라이브 포토(HEIC + MOV)로 바꿔 저장해요. 원본 모션 포토는 남지 않아요."],
+    [UP_LIVE, "라이브 포토로 저장", "모션 포토(HEIC·JPEG)를 아이폰 라이브 포토(사진 + MOV)로 바꿔 저장해요. 원본 모션 포토는 남지 않아요."],
     [UP_SKIP, "이미 있는 파일은 건너뛰기", "올릴 위치에 이름과 크기가 같은 파일이 있으면 올리지 않아요."],
   ];
   let on = $state.raw(Object.fromEntries(ROWS.map(([k]) => [k, upPref(k)])));

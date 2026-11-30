@@ -214,7 +214,7 @@ pub fn plan(r: &tokio_postgres::Row, target: &str) -> Result<Vec<&'static str>, 
     if !status.as_deref().map(|s| stream::VISIBLE_STATUSES.contains(&s)).unwrap_or(false)
         || mstatus.as_deref() != Some("supported")
         || rel.is_empty()
-        || !is_heif(&rel)
+        || !(is_heif(&rel) || matches!(crate::util::ext_lower(&rel).as_str(), ".jpg" | ".jpeg"))
     {
         return Err(stream::not_found("live_not_applicable"));
     }
@@ -284,7 +284,7 @@ pub fn convert(settings: &Settings, asset_id: &str, r: &tokio_postgres::Row, tar
                         let mov = read_checked(settings, &vkey_s, &vrel_s, vsize, vmtime, vino)?;
                         Hit { still: Bytes::from(livemotion::live_to_galaxy(&photo, &mov, None, None, None).map_err(conv)?), video: None }
                     } else {
-                        let (heic, mov, _ident) = livemotion::galaxy_to_live(&photo).map_err(conv)?;
+                        let (heic, mov, _ident) = livemotion::motion_to_live(&photo).map_err(conv)?.ok_or_else(|| stream::not_found("live_convert:not motion"))?;
                         Hit { still: Bytes::from(heic), video: Some(Bytes::from(mov)) }
                     };
                     let h = Arc::new(h);

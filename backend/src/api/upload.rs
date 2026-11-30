@@ -300,16 +300,13 @@ async fn upload(ctx: Ctx, body: Body) -> ApiResult {
         return Err(ApiError::new(400, "incomplete body"));
     }
     tmp.flush().map_err(|_| ApiError::new(500, "internal error"))?;
-    // live=1: 갤럭시 모션 포토면 아이폰 라이브 포토 짝(HEIC + MOV, 같은 Content Identifier)으로 바꿔 올린다. 모션 포토가 아니면 그대로 올린다
+    // live=1: 모션 포토(HEIC·JPEG)면 아이폰 라이브 포토 짝(사진 + MOV, 같은 Content Identifier)으로 바꿔 올린다. 모션 포토가 아니면 그대로 올린다
     // 변환은 파일을 메모리에 읽고 ffmpeg 를 부르므로 LIVE_MAX_MB 이하만, 비동기 실행기를 막지 않게 따로 돌린다. 중간 파일은 컨테이너의 /tmp, 결과는 올리기 임시 폴더를 거친다
     let live = if ctx.q("live").as_deref() == Some("1") && media_kind(&fname) == Some("image") && size <= s.live_max_mb.saturating_mul(1024 * 1024) {
         let path = tmp.path().to_path_buf();
         tokio::task::spawn_blocking(move || {
             let b = std::fs::read(path).ok()?;
-            match livemotion::read_galaxy(&b) {
-                Ok(Some(_)) => livemotion::galaxy_to_live(&b).map_err(|e| tracing::warn!("live convert failed, uploading as is ({e})")).ok(),
-                _ => None,
-            }
+            livemotion::motion_to_live(&b).map_err(|e| tracing::warn!("live convert failed, uploading as is ({e})")).ok().flatten()
         })
         .await
         .map_err(|_| ApiError::new(500, "internal error"))?
@@ -323,14 +320,16 @@ async fn upload(ctx: Ctx, body: Body) -> ApiResult {
     };
     if let Some((heic, mov, _)) = live {
         let stem = fname.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or_else(|| fname.clone());
+        // 사진은 받은 형식 그대로다 (HEIC 모션 포토 -> HEIC, JPEG 모션 포토 -> JPG)
+        let (ext, ctype) = if heic.starts_with(&[0xFF, 0xD8]) { ("JPG", "image/jpeg") } else { ("HEIC", "image/heic") };
         for k in 0..TRIES {
             let name = |ext: &str| if k == 0 { format!("{stem}.{ext}") } else { numbered(&format!("{stem}.{ext}"), k) };
-            let (hn, mn) = (name("HEIC"), name("MOV"));
+            let (hn, mn) = (name(ext), name("MOV"));
             // 바꾼 뒤의 크기로 견줘야 해서 라이브 포토 변환은 여기서 건너뛰기를 본다
             if skip && already(&st, &dest, auto, &hn, heic.len() as i64).await? {
                 return Ok(json_with(&json!({"skipped": true, "name": hn, "folder": dest_label(s)}), &NO_STORE));
             }
-            if !put_bytes(&st, &creds, &session.account, &dest, &hn, &heic, "image/heic", s).await? {
+            if !put_bytes(&st, &creds, &session.account, &dest, &hn, &heic, ctype, s).await? {
                 continue;
             }
             // shortcut: 사진을 올린 뒤 같은 번호의 MOV 가 이미 있으면 사진만 남는다(드묾), 지우는 API 로 되돌리는 것은 아직 없다
