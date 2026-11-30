@@ -2216,3 +2216,13 @@ body:has(.lp-bar) .gx-nav,body:has(.lp-bar) .gx-hpill,body:has(.lp-bar) .ax-back
 /* 0.83.0 설정 > 업로드: 왼쪽 제목·설명, 오른쪽 스위치 */
 .gs-up>.gx-col{flex:1;min-width:0;gap:4px}
 .gs-up .gs-k,.gs-up .gs-sm{word-break:keep-all;overflow-wrap:anywhere}
+
+/* 0.85.0 라이브 포토 변환 창: 대상 고르기 */
+.ft-cv-l{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
+.ft-cv-o{display:flex;align-items:center;gap:12px;text-align:left;padding:14px;border:1px solid var(--bx-line,#e4e4e7);border-radius:16px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.ft-cv-o i{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--bx-t3,#868e96)}
+.ft-cv-o[aria-checked=true]{border-color:var(--bx-blue,#2563eb)}
+.ft-cv-o[aria-checked=true] i{border:6px solid var(--bx-blue,#2563eb)}
+.ft-cv-o span{display:flex;flex-direction:column;gap:3px}
+.ft-cv-o small{opacity:.65;font-size:12.5px}
+.ft-cv .ft-btn:disabled{opacity:.45}

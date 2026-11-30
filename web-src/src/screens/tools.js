@@ -360,7 +360,8 @@ export function install() {
     minus: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8 12h8",
     trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
     move: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM10 13h6M13 10l3 3-3 3",
-    rename: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
+    rename: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+    live: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 5.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM12 2h.01M12 22h.01M2 12h.01M22 12h.01M5 5h.01M19 19h.01M5 19h.01M19 5h.01"
   };
   T.menuIcon = function (k) { return MI[k] || MI.all; };
   T.moreMany = function (ids, done, pre) {
@@ -388,6 +389,7 @@ export function install() {
     (ex || []).forEach(function (x) { m(x.label, function () { x.f(ids, done); }, x.icon, x.danger); });
     /* 0.82.0: 폴더로 옮기기 (올릴 폴더 고르기 창으로 고른다) */
     m("폴더로 옮기기", function () { moveMany(ids, done); }, "move");
+    m("라이브 포토 변환", function () { convertMany(ids, done); }, "live");
     /* 0.80.0: 삭제. 고른 사진이 든 폴더 중 하나라도 쓸 수 없으면 회색 + "삭제 권한이 없습니다". 확인하는 동안도 누를 수 없다. */
     m("삭제", function () { delMany(ids, done); }, "trash", true);
     var row = L.body.lastChild, sub = el("small", "ft-mi-s", "확인하는 중…"), lab = row.lastChild;
@@ -487,6 +489,50 @@ export function install() {
         });
       }).catch(function () { toast("옮길 수 있는지 확인하지 못했어요"); });
     }, { title: "옮길 폴더 고르기", use: "이 폴더로 옮기기" });
+  }
+  /* 0.85.0 (사용자 요청): 라이브 포토 변환. 어떤 기기에 맞출지 고르고 확인하면, 바꿀 수 있는 사진을 알려 준 뒤 원본을 변환본으로 바꾼다. */
+  var CV = [["apple", "아이폰 · Synology Photos", "라이브 포토 (사진 + MOV 두 파일)"], ["android", "갤럭시 · 안드로이드", "모션 포토 (영상이 든 사진 한 파일)"]];
+  var CVSKIP = { already: "이미 그 형식", not_motion: "모션·라이브 포토가 아님", format: "HEIC·JPEG 가 아님", too_big: "너무 큼", name_taken: "같은 이름의 MOV 가 있음" };
+  function convertMany(ids, done) {
+    if (!ids || !ids.length) return;
+    ids = ids.slice();
+    var L = layer("라이브 포토 변환", "ft-small ft-cv"), pick = "", list = el("div", "ft-cv-l"), go = el("button", "ft-btn ft-pri", "확인"), note = el("p", "ft-note", "어떤 기기에 맞게 바꿀까요?");
+    list.setAttribute("role", "radiogroup"); go.type = "button"; go.disabled = true;
+    CV.forEach(function (c) {
+      var b = el("button", "ft-cv-o"); b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", "false");
+      b.appendChild(el("i")); var tx = el("span"); tx.appendChild(el("b", "", c[1])); tx.appendChild(el("small", "", c[2])); b.appendChild(tx);
+      b.onclick = function () { pick = c[0]; go.disabled = false; Array.prototype.forEach.call(list.children, function (x) { x.setAttribute("aria-checked", String(x === b)); }); };
+      list.appendChild(b);
+    });
+    L.body.appendChild(note); L.body.appendChild(list); L.body.appendChild(go);
+    go.onclick = function () {
+      go.disabled = true; go.textContent = "확인하는 중…";
+      api("/api/assets/live/check", "POST", { ids: ids, target: pick }).then(function (r) {
+        var sk = Object.keys(r.skipped || {}).map(function (k) { return (CVSKIP[k] || k) + " " + r.skipped[k] + "장"; });
+        if (r.missing) sk.push("찾을 수 없음 " + r.missing + "장");
+        list.remove(); go.remove();
+        if (!r.ok) {
+          note.textContent = r.disabled ? "삭제가 꺼져 있어 변환할 수 없어요 (변환은 원본을 바꿔요)." : r.too_many ? "한 번에 " + r.too_many + "장까지 변환할 수 있어요." : r.denied ? "쓰기 권한이 없는 폴더의 사진이 있어요. 아무것도 바꾸지 않았어요." : "변환할 수 있는 사진이 없어요" + (sk.length ? " (" + sk.join(", ") + ")" : "") + ".";
+          return;
+        }
+        var n = r.ids.length;
+        note.textContent = n + "장을 변환해요" + (sk.length ? " · 제외: " + sk.join(", ") : "") + ".";
+        L.body.appendChild(el("p", "ft-note", "원본은 변환본으로 바뀌어요. 원본은 시놀로지 휴지통(꺼져 있으면 완전히 삭제) 또는 내 폴더의 #recycle 로 가요. 즐겨찾기·태그·앨범은 그대로예요." + (pick === "android" ? " 영상의 소리는 다시 압축돼요." : "")));
+        var run = el("button", "ft-btn ft-danger", n + "장 변환 (원본 교체)"); run.type = "button"; L.body.appendChild(run);
+        run.onclick = function () {
+          L.close(); dlProg(0, 0, n + "장 변환하는 중…");
+          api("/api/assets/live", "POST", { ids: r.ids, target: pick, ticket: r.ticket }).then(function (x) {
+            var k = x.converted || 0;
+            dlEnd(x.stopped === "prepare" ? "변환하지 못해 아무것도 바꾸지 않았어요" + (x.name ? " (" + x.name + ")" : "") : x.stopped === "rename" ? k + "장 변환 뒤 멈췄어요. “" + x.left + "” 의 이름을 바꾸지 못했어요" : x.stopped ? k + "장을 변환하고 멈췄어요. 나머지는 그대로예요" : k + "장을 변환했어요. 목록에 반영되기까지 잠시 걸려요");
+            try { W.dispatchEvent(new CustomEvent("gx:refresh", { detail: { tl: true } })); } catch (e) {}
+            if (done) done();
+          }).catch(function (e) {
+            var why = e && e.body && e.body.detail;
+            dlEnd(e && e.status === 403 ? (/^confirmation/.test(why) ? "확인이 오래되어 아무것도 바꾸지 않았어요. 다시 해 주세요" : "권한이 없어 아무것도 바꾸지 않았어요") : e && e.status === 409 ? "그 사이 사진이 바뀌어 아무것도 바꾸지 않았어요" : "응답을 받지 못했어요. 잠시 뒤 새로 고쳐 확인해 주세요");
+          });
+        };
+      }).catch(function () { note.textContent = "변환할 수 있는지 확인하지 못했어요."; go.textContent = "확인"; go.disabled = false; });
+    };
   }
   function delMany(ids, done) {
     if (!ids || !ids.length) return; // 빈 선택은 아무 일도 하지 않는다 (서버도 빈 목록을 거절한다)
@@ -1204,6 +1250,7 @@ export function install() {
     function m(label, f) { var b = el("button", "ft-mi", label); b.type = "button"; b.onclick = function () { L.close(); setTimeout(f, 220); }; L.body.appendChild(b); }
     if (item.type !== "video" && sh.GxHist) m(sh.GxHist.isOn() ? "히스토그램 숨기기" : "히스토그램 표시", function () { sh.GxHist.toggle(); });
     if (ctx && ctx.album) m("앨범에 추가", ctx.album);
+    if (item.motion && item.type !== "video") m("라이브 포토 변환", function () { convertMany([item.id]); });
     m("원본 받기", function () { T.download(item); });   // 0.69.0: 하단 막대는 3개(공유·앨범에 추가·정보)만 두고 앨범에 추가는 여기로 옮겼다 (링크 공유는 하단 막대로, 편집은 아직 "개발 중" 자리표시라 뺐다)
   };
   T.pickFolder = pickFolder;

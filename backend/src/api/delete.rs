@@ -49,29 +49,38 @@ pub fn routes() -> Router {
 const TICKET_TTL_SECS: i64 = 120;
 static USED_TICKETS: std::sync::LazyLock<std::sync::Mutex<HashMap<String, i64>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
-fn ticket_msg(uid: i64, ids: &[Uuid], exp: i64, nonce: &str) -> Vec<u8> {
+fn ticket_msg(kind: &str, uid: i64, ids: &[Uuid], exp: i64, nonce: &str) -> Vec<u8> {
     let mut v: Vec<Uuid> = ids.to_vec();
     v.sort();
     v.dedup();
     let list: Vec<String> = v.iter().map(|u| u.to_string()).collect();
-    format!("delete-ticket|{uid}|{exp}|{nonce}|{}", list.join(",")).into_bytes()
+    format!("{kind}-ticket|{uid}|{exp}|{nonce}|{}", list.join(",")).into_bytes()
 }
 
 /// nonce: 확인표마다 다른 값 (같은 사진을 같은 초에 두 번 확인해도 서로 다른 확인표가 되어, 한 번만 쓰는 규칙에 걸리지 않는다)
 fn make_ticket(secret: &str, uid: i64, ids: &[Uuid], now: i64, nonce: &str) -> String {
+    make_ticket_for("delete", secret, uid, ids, now, nonce)
+}
+
+/// kind: 확인표가 허락하는 동작 (삭제 확인표로 변환을 할 수 없고, 그 반대도)
+pub(super) fn make_ticket_for(kind: &str, secret: &str, uid: i64, ids: &[Uuid], now: i64, nonce: &str) -> String {
     let exp = now + TICKET_TTL_SECS;
-    format!("{exp}.{nonce}.{}", crate::util::hmac_hex(secret.as_bytes(), &ticket_msg(uid, ids, exp, nonce)))
+    format!("{exp}.{nonce}.{}", crate::util::hmac_hex(secret.as_bytes(), &ticket_msg(kind, uid, ids, exp, nonce)))
 }
 
 /// 서명·사진 묶음·사용자·만료를 본다 (한 번만 쓰는 것은 부르는 쪽이 따로 막는다)
 fn verify_ticket(secret: &str, uid: i64, ids: &[Uuid], ticket: &str, now: i64) -> Result<i64, &'static str> {
+    verify_ticket_for("delete", secret, uid, ids, ticket, now)
+}
+
+pub(super) fn verify_ticket_for(kind: &str, secret: &str, uid: i64, ids: &[Uuid], ticket: &str, now: i64) -> Result<i64, &'static str> {
     let mut parts = ticket.splitn(3, '.');
     let (Some(exp_s), Some(nonce), Some(sig)) = (parts.next(), parts.next(), parts.next()) else { return Err("confirmation required") };
     let Ok(exp) = exp_s.parse::<i64>() else { return Err("confirmation required") };
     if nonce.is_empty() || nonce.len() > 64 {
         return Err("confirmation required");
     }
-    let want = crate::util::hmac_hex(secret.as_bytes(), &ticket_msg(uid, ids, exp, nonce));
+    let want = crate::util::hmac_hex(secret.as_bytes(), &ticket_msg(kind, uid, ids, exp, nonce));
     if !crate::util::ct_eq(&want, sig) {
         return Err("confirmation required");
     }
@@ -81,7 +90,7 @@ fn verify_ticket(secret: &str, uid: i64, ids: &[Uuid], ticket: &str, now: i64) -
     Ok(exp)
 }
 
-fn use_ticket(ticket: &str, exp: i64, now: i64) -> bool {
+pub(super) fn use_ticket(ticket: &str, exp: i64, now: i64) -> bool {
     let mut u = USED_TICKETS.lock().unwrap_or_else(|e| e.into_inner());
     u.retain(|_, e| *e >= now);
     u.insert(ticket.to_string(), exp).is_none()
@@ -383,6 +392,7 @@ mod tests {
         let t = make_ticket("secret", 7, &[a, b], 1000, "n1");
         assert!(verify_ticket("secret", 7, &[b, a], &t, 1050).is_ok(), "순서가 달라도 같은 묶음");
         assert_eq!(verify_ticket("secret", 7, &[a], &t, 1050), Err("confirmation required"), "다른 사진 묶음");
+        assert_eq!(super::verify_ticket_for("convert-apple", "secret", 7, &[a, b], &t, 1050), Err("confirmation required"), "다른 동작");
         assert_eq!(verify_ticket("secret", 7, &[a, b, Uuid::from_u128(3)], &t, 1050), Err("confirmation required"), "사진이 더 들어감");
         assert_eq!(verify_ticket("secret", 8, &[a, b], &t, 1050), Err("confirmation required"), "다른 사용자");
         assert_eq!(verify_ticket("other", 7, &[a, b], &t, 1050), Err("confirmation required"), "다른 비밀값");

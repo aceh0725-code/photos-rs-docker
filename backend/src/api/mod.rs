@@ -40,6 +40,7 @@ pub mod spa;
 pub mod exif;
 pub mod tags;
 pub mod timeline;
+pub mod convert;
 pub mod delete;
 pub mod folder_ops;
 pub mod saver;
@@ -337,6 +338,7 @@ pub fn router(st: St) -> Router {
         .merge(saver::routes())
         .merge(discover_home::routes())
         .merge(move_ops::routes())
+        .merge(convert::routes())
         .merge(links::routes())
         .merge(upload_links::routes())
         .merge(cache_status::routes())
