@@ -24,7 +24,7 @@ WHERE a.status IN ('active', 'processing') AND a.media_type IN ('image', 'video'
 const CAT: &str = "CASE WHEN a.media_type = 'video' THEN (CASE WHEN EXISTS (SELECT 1 FROM assets p WHERE p.motion_asset_id = a.id) THEN 'live' ELSE 'video' END) \
      WHEN a.motion_status = 'supported' AND (a.motion_source = 'embedded_range' OR a.motion_asset_id IS NOT NULL) THEN 'live' \
      WHEN lower(reverse(split_part(reverse(a.filename), '.', 1))) IN ('dng','cr2','cr3','nef','nrw','arw','srf','sr2','orf','rw2','raf','pef','3fr','erf','kdc','mrw','x3f','srw') THEN 'raw' \
-     WHEN a.width >= 3000 AND a.height > 0 AND a.width::float8 / a.height BETWEEN 1.95 AND 2.05 THEN 'pano360' \
+     WHEN a.width >= 3000 AND a.height > 0 AND a.width::float8 / a.height BETWEEN 1.97 AND 2.03 THEN 'pano360' \
      ELSE 'photo' END";
 
 const TTL: f64 = 15.0;

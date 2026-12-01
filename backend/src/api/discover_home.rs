@@ -29,7 +29,7 @@ WHERE true {scope}";
 const KINDS: [(&str, &str); 4] = [
     ("video", "a.media_type = 'video'"),
     ("live", "a.motion_status = 'supported' AND (a.motion_source = 'embedded_range' OR a.motion_asset_id IS NOT NULL)"),
-    ("pano", "a.media_type = 'image' AND a.width >= 3000 AND a.height > 0 AND a.width::float8 / a.height BETWEEN 1.95 AND 2.05"),
+    ("pano", "a.media_type = 'image' AND a.width >= 3000 AND a.height > 0 AND a.width::float8 / a.height BETWEEN 1.97 AND 2.03"),
     ("raw", "lower(a.filename) LIKE '%%.dng'"),
 ];
 
