@@ -292,6 +292,8 @@ async fn convert(ctx: Ctx, body: Bytes) -> ApiResult {
 
     // ① 모두 만들어 임시 이름으로 올린다
     let mut staged: Vec<Vec<Staged>> = Vec::new();
+    // 0.85.3: 라이브 포토로 바꾼 사진의 크기·촬영 시각 (바꾸기가 끝난 사진만 live_origins 에 적는다)
+    let mut conv: Vec<Option<(i64, Option<chrono::DateTime<chrono::Utc>>)>> = Vec::new();
     let mut fail: Option<(String, String)> = None;
     'all: for o in &p.ok {
         let outs = match build(&ctx, &s, o, t).await {
@@ -302,6 +304,14 @@ async fn convert(ctx: Ctx, body: Bytes) -> ApiResult {
             }
         };
         staged.push(Vec::new());
+        conv.push(match (t, outs.first()) {
+            (Target::Apple, Some((_, still, _))) => {
+                let (b, tz) = (still.clone(), ctx.st.settings.tz());
+                let ctime = tokio::task::spawn_blocking(move || crate::api::upload::still_capture_time(&b, &tz)).await.ok().flatten();
+                Some((still.len() as i64, ctime))
+            }
+            _ => None,
+        });
         // 원본의 수정 시각을 그대로 둔다 (촬영 시각이 없는 사진의 날짜가 바뀌지 않게)
         let mtime = o.it.mtime_ns.map(|ns| ns / 1_000_000);
         for (name, bytes, ctype) in outs {
@@ -381,6 +391,9 @@ async fn convert(ctx: Ctx, body: Bytes) -> ApiResult {
             break;
         }
         done.push(o);
+        if let Some(Some((conv_size, ctime))) = conv.get(k) {
+            crate::api::upload::record_live_origin(&ctx.st, &o.name, o.it.size, *conv_size, *ctime).await;
+        }
     }
     // 바뀐 파일을 다시 색인한다. 경로가 같아 사진 번호(즐겨찾기·태그·앨범)는 그대로다
     if !done.is_empty() || stop == Some("rename") {

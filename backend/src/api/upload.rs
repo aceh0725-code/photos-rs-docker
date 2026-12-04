@@ -212,6 +212,32 @@ fn auto_dest(st: &AppState, session: &AppSession) -> Result<String, ApiError> {
 
 /// 0.83.0: 올릴 자리에 같은 이름·크기의 파일이 이미 있는지 색인(DB)만 보고 답한다. 디스크는 읽지 않는다.
 /// 자동 위치(auto)면 지난달 폴더에 올린 것도 찾도록 <기본 위치> 아래 전체를 본다. 아직 색인 전인 파일은 모른다(그때는 그냥 올린다).
+/// 0.85.3: 라이브 포토로 바꾼 사진의 촬영 시각. 색인기(metadata::extract_image)와 같은 방법·시간대로 읽는다. 모르면 None.
+pub fn still_capture_time(still: &[u8], tz: &chrono_tz::Tz) -> Option<chrono::DateTime<chrono::Utc>> {
+    let suffix = if still.starts_with(&[0xFF, 0xD8]) { ".jpg" } else { ".heic" };
+    let mut f = tempfile::Builder::new().suffix(suffix).tempfile().ok()?;
+    f.write_all(still).and_then(|_| f.flush()).ok()?;
+    crate::worker::metadata::extract_image(f.path(), tz).ok()?.capture_time
+}
+
+/// 0.85.3: "기기 원본 이름·크기 → 바꾼 사진 크기·촬영 시각"을 적어 둔다 (/api/folders/match 가 공간 확보에 쓴다).
+/// 경로는 적지 않는다 (서버에서 옮기거나 이름을 바꿔도 찾게). 못 적어도 올리기·변환은 그대로 성공으로 둔다.
+pub async fn record_live_origin(st: &AppState, orig_name: &str, orig_size: i64, conv_size: i64, ctime: Option<chrono::DateTime<chrono::Utc>>) {
+    let r = async {
+        let conn = db::get(&st.pool).await?;
+        conn.exec(
+            "INSERT INTO live_origins (orig_name, orig_size, conv_size, capture_time) VALUES (%s, %s, %s, %s)",
+            crate::args![orig_name.to_string(), orig_size, conv_size, ctime],
+        )
+        .await?;
+        Ok::<(), ApiError>(())
+    }
+    .await;
+    if let Err(e) = r {
+        tracing::warn!("live origin not recorded ({e:?})");
+    }
+}
+
 async fn already(st: &AppState, dest: &str, auto: bool, name: &str, size: i64) -> Result<bool, ApiError> {
     let conn = db::get(&st.pool).await?;
     let rows = conn
@@ -319,6 +345,11 @@ async fn upload(ctx: Ctx, body: Body) -> ApiResult {
         None => auto_dest(&st, &session)?,
     };
     if let Some((heic, mov, _)) = live {
+        let ctime = {
+            let (b, tz) = (heic.clone(), s.tz());
+            tokio::task::spawn_blocking(move || still_capture_time(&b, &tz)).await.ok().flatten()
+        };
+        let orig_name = name.clone();
         let stem = fname.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or_else(|| fname.clone());
         // 사진은 받은 형식 그대로다 (HEIC 모션 포토 -> HEIC, JPEG 모션 포토 -> JPG)
         let (ext, ctype) = if heic.starts_with(&[0xFF, 0xD8]) { ("JPG", "image/jpeg") } else { ("HEIC", "image/heic") };
@@ -327,6 +358,7 @@ async fn upload(ctx: Ctx, body: Body) -> ApiResult {
             let (hn, mn) = (name(ext), name("MOV"));
             // 바꾼 뒤의 크기로 견줘야 해서 라이브 포토 변환은 여기서 건너뛰기를 본다
             if skip && already(&st, &dest, auto, &hn, heic.len() as i64).await? {
+                record_live_origin(&st, &orig_name, size, heic.len() as i64, ctime).await;
                 return Ok(json_with(&json!({"skipped": true, "name": hn, "folder": dest_label(s)}), &NO_STORE));
             }
             if !put_bytes(&st, &creds, &session.account, &dest, &hn, &heic, ctype, s).await? {
@@ -336,6 +368,7 @@ async fn upload(ctx: Ctx, body: Body) -> ApiResult {
             if !put_bytes(&st, &creds, &session.account, &dest, &mn, &mov, "video/quicktime", s).await? {
                 continue;
             }
+            record_live_origin(&st, &orig_name, size, heic.len() as i64, ctime).await;
             return Ok(json_with(&json!({"name": hn, "live": mn, "folder": dest_label(s)}), &NO_STORE));
         }
         return Err(ApiError::new(409, "name taken"));

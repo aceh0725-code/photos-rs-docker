@@ -891,7 +891,10 @@ pub const MATCH_MAX: usize = 2000;
 
 /// 0.85.2: 이름(대소문자까지)과 크기가 똑같은 파일이 볼 수 있는 폴더에 있는지 한꺼번에 묻는다 (앱의 기기 공간 확보).
 /// 몸통 {"items": [{"name", "size"}, ...]} → {"found": [있는 항목의 순번]}. 접근 검사는 search 와 같고, 보기 범위는 쓰지 않는다.
-/// DB 색인(assets_filename_size_idx)만 읽고 사진 파일은 읽지 않는다.
+/// 0.85.3: 항목에 taken(밀리초 epoch)·w·h 가 있으면 이름이 달라도 크기·촬영 시각(같은 초)·가로세로(뒤바뀜 허용)가 같으면 같은 사진으로 본다.
+/// 가로세로 뒤바뀜: 서버 값은 EXIF 방향을 반영하고 기기(MediaStore) 값은 회전 전일 수 있다.
+/// 0.85.3: 라이브 포토로 바꿔 올린 사진은 live_origins(원본 이름·크기 → 바꾼 사진 크기·촬영 시각) 기록과 MOV 짝(sidecar_file)으로 찾는다.
+/// DB 색인(assets_filename_size_idx, assets_size_time_idx, live_origins_orig_idx)만 읽고 사진 파일은 읽지 않는다.
 async fn matches(ctx: Ctx, body: bytes::Bytes) -> ApiResult {
     let items = parse_json_body(&body)?.get("items").and_then(|v| v.as_array()).cloned().ok_or_else(|| ApiError::unprocessable("items: field required"))?;
     if items.len() > MATCH_MAX {
@@ -899,6 +902,8 @@ async fn matches(ctx: Ctx, body: bytes::Bytes) -> ApiResult {
     }
     let mut names: Vec<String> = Vec::with_capacity(items.len());
     let mut sizes: Vec<i64> = Vec::with_capacity(items.len());
+    // 0.85.3: 선택 필드 taken(밀리초 epoch)·w·h. 셋 다 있을 때만 "이름이 달라도 같은 사진" 기준에 쓴다.
+    let (mut secs, mut ws, mut hs) = (Vec::with_capacity(items.len()), Vec::with_capacity(items.len()), Vec::with_capacity(items.len()));
     for it in &items {
         let (Some(n), Some(z)) = (it.get("name").and_then(|v| v.as_str()), it.get("size").and_then(|v| v.as_i64())) else {
             return Err(ApiError::unprocessable("items: name, size required"));
@@ -908,19 +913,44 @@ async fn matches(ctx: Ctx, body: bytes::Bytes) -> ApiResult {
         }
         names.push(n.to_string());
         sizes.push(z);
+        let num = |k: &str| it.get(k).and_then(|v| v.as_i64());
+        let extra = match (num("taken"), num("w"), num("h")) {
+            (Some(t), Some(w), Some(h)) if w > 0 && h > 0 => Some((t.div_euclid(1000), w, h)),
+            _ => None,
+        };
+        secs.push(Arg::from(extra.map(|e| e.0)));
+        ws.push(Arg::from(extra.map(|e| e.1)));
+        hs.push(Arg::from(extra.map(|e| e.2)));
     }
     let s = session_of(&ctx).await?;
     let conn = ctx.db().await?;
     let rows = conn
         .qn(
             &format!(
-                "SELECT DISTINCT i.ord - 1 FROM unnest(%(names)s::text[], %(sizes)s::int8[]) WITH ORDINALITY AS i(name, size, ord) \
-                 JOIN assets a ON a.filename = i.name AND a.file_size = i.size \
+                "WITH i AS (SELECT * FROM unnest(%(names)s::text[], %(sizes)s::int8[], %(secs)s::int8[], %(ws)s::int8[], %(hs)s::int8[]) \
+                   WITH ORDINALITY AS i(name, size, sec, w, h, ord)), \
+                 k AS (SELECT i.ord, i.size AS fsize, i.name AS fname, to_timestamp(i.sec) AS t0, i.w, i.h, false AS live FROM i \
+                   UNION ALL \
+                   SELECT i.ord, l.conv_size, NULL, date_trunc('second', l.capture_time), NULL, NULL, true FROM i \
+                   JOIN live_origins l ON l.orig_name = i.name AND l.orig_size = i.size WHERE l.capture_time IS NOT NULL) \
+                 SELECT DISTINCT k.ord - 1 FROM k \
+                 JOIN assets a ON a.file_size = k.fsize AND (a.filename = k.fname OR (k.t0 IS NOT NULL \
+                   AND a.capture_time >= k.t0 AND a.capture_time < k.t0 + interval '1 second' \
+                   AND (k.live OR (a.width = k.w AND a.height = k.h) OR (a.width = k.h AND a.height = k.w)))) \
+                   AND (NOT k.live OR (a.motion_status = 'supported' AND a.motion_source = 'sidecar_file')) \
                  JOIN user_folder_access u ON u.folder_id = a.folder_id AND u.user_id = %(uid)s AND u.allowed \
                  AND u.checked_at > now() - make_interval(secs => %(stale)s::float8) \
                  WHERE {VISIBLE} ORDER BY 1"
             ),
-            vec![("names", names.into()), ("sizes", sizes.into()), ("uid", s.user_id.into()), ("stale", ctx.st.settings.authz_list_max_stale_seconds.into())],
+            vec![
+                ("names", names.into()),
+                ("sizes", sizes.into()),
+                ("secs", Arg::Arr(secs)),
+                ("ws", Arg::Arr(ws)),
+                ("hs", Arg::Arr(hs)),
+                ("uid", s.user_id.into()),
+                ("stale", ctx.st.settings.authz_list_max_stale_seconds.into()),
+            ],
         )
         .await?;
     let found: Vec<i64> = rows.iter().map(|r| r.i64(0)).collect();
