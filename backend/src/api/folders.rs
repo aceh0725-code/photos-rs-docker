@@ -45,6 +45,7 @@ pub fn routes() -> Router {
         .route("/api/folders", get(roots))
         .route("/api/folders/stats", get(stats))
         .route("/api/folders/search", get(search))
+        .route("/api/folders/match", axum::routing::post(matches))
         .route("/api/folders/{folder_id}/contents", get(contents))
 }
 
@@ -884,4 +885,44 @@ async fn search(ctx: Ctx) -> ApiResult {
         }
     }
     Ok(json_with(&json!({"folders": res_folders, "files": res_files, "complete": true}), &[("Cache-Control", "private, no-store")]))
+}
+
+pub const MATCH_MAX: usize = 2000;
+
+/// 0.85.2: 이름(대소문자까지)과 크기가 똑같은 파일이 볼 수 있는 폴더에 있는지 한꺼번에 묻는다 (앱의 기기 공간 확보).
+/// 몸통 {"items": [{"name", "size"}, ...]} → {"found": [있는 항목의 순번]}. 접근 검사는 search 와 같고, 보기 범위는 쓰지 않는다.
+/// DB 색인(assets_filename_size_idx)만 읽고 사진 파일은 읽지 않는다.
+async fn matches(ctx: Ctx, body: bytes::Bytes) -> ApiResult {
+    let items = parse_json_body(&body)?.get("items").and_then(|v| v.as_array()).cloned().ok_or_else(|| ApiError::unprocessable("items: field required"))?;
+    if items.len() > MATCH_MAX {
+        return Err(ApiError::unprocessable("items: too many"));
+    }
+    let mut names: Vec<String> = Vec::with_capacity(items.len());
+    let mut sizes: Vec<i64> = Vec::with_capacity(items.len());
+    for it in &items {
+        let (Some(n), Some(z)) = (it.get("name").and_then(|v| v.as_str()), it.get("size").and_then(|v| v.as_i64())) else {
+            return Err(ApiError::unprocessable("items: name, size required"));
+        };
+        if n.is_empty() || n.chars().count() > 400 {
+            return Err(ApiError::unprocessable("items: bad name"));
+        }
+        names.push(n.to_string());
+        sizes.push(z);
+    }
+    let s = session_of(&ctx).await?;
+    let conn = ctx.db().await?;
+    let rows = conn
+        .qn(
+            &format!(
+                "SELECT DISTINCT i.ord - 1 FROM unnest(%(names)s::text[], %(sizes)s::int8[]) WITH ORDINALITY AS i(name, size, ord) \
+                 JOIN assets a ON a.filename = i.name AND a.file_size = i.size \
+                 JOIN user_folder_access u ON u.folder_id = a.folder_id AND u.user_id = %(uid)s AND u.allowed \
+                 AND u.checked_at > now() - make_interval(secs => %(stale)s::float8) \
+                 WHERE {VISIBLE} ORDER BY 1"
+            ),
+            vec![("names", names.into()), ("sizes", sizes.into()), ("uid", s.user_id.into()), ("stale", ctx.st.settings.authz_list_max_stale_seconds.into())],
+        )
+        .await?;
+    let found: Vec<i64> = rows.iter().map(|r| r.i64(0)).collect();
+    Ok(json_with(&json!({"found": found}), &[("Cache-Control", "private, no-store")]))
 }

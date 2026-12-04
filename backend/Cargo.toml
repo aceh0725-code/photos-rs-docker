@@ -1,6 +1,6 @@
 [package]
 name = "photos"
-version = "0.85.1"
+version = "0.85.2"
 edition = "2021"
 license = "AGPL-3.0-only"
 
