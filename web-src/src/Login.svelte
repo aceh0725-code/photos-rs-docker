@@ -120,7 +120,7 @@
   <div class="lg-wrap">
     <header class="lg-head">
       <div class="lg-logo lg-logo-img">
-        <img src="/icons/icon-192.png?v=3" alt="" width="88" height="88" draggable="false" />
+        <img src="/icons/icon-192.png?v=5" alt="" width="88" height="88" draggable="false" />
       </div>
       <h1 class="lg-title">Photos</h1>
       <p class="lg-sub">{setup ? "처음 쓸 관리자 계정을 만드세요" : hybrid && prov === "synology" ? "Synology 계정으로 로그인하세요" : local ? "계정으로 로그인하세요" : "NAS 계정으로 로그인하세요"}</p>
