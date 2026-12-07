@@ -1,5 +1,6 @@
 <script>
   import { sh } from "../lib/core/shared.js";
+  import { notice } from "../lib/snack.js";
   // Full-screen viewer: swipe between photos, pull down to close,
   // pull up for the info sheet, pinch / double-tap zoom, live photos.
   import { onDestroy } from "svelte";
@@ -47,8 +48,7 @@
     sheet = $state(false),
     tall = $state(false),
     mpl = $state(null),
-    rawOpen = $state(false),
-    toast = $state(null);
+    rawOpen = $state(false);
   const mapOn = true;
   const ph0 = sh.gxFrom;
 
@@ -398,10 +398,9 @@
       }
     },
   );
+  // 0.86.3: 알림은 스낵바 하나로
   function say(t) {
-    toast = t;
-    clearTimeout(tm);
-    tm = setTimeout(() => (toast = null), 1800);
+    notice(t);
   }
   function soon(n) {
     say(n + " 기능은 준비 중이에요");
@@ -1040,6 +1039,6 @@
         </button>
       </div>
     </footer>
-    {#if toast}<div class="bx-toast" role="status">{toast}</div>{/if}
+
   </div>
 {/if}

@@ -1,4 +1,5 @@
 <script>
+  import SkelRows from "./SkelRows.svelte";
   import { sh } from "../lib/core/shared.js";
   import EmptyArt from "../ui/EmptyArt.svelte";
   import { untrack } from "svelte";
@@ -35,9 +36,7 @@ watch(() => [sel, n], () => {
       onclick={() =>
               sh.GxFt && sh.GxFt.deleteTag(sel, () => setSel(null))}>지우기</button></div><div
     class="fv-wrap">{#key sel}<GxFavs inline={true} {tz} src={"/api/tags/items?name=" + encodeURIComponent(sel) + "&"} title={"#" + sel} />{/key}</div></div>{:else}<div
-  class="fv-wrap tg-wrap" style={`padding-top:${top + 6}px`}>{#if list == null}<div
-    class="fx-msg"><p
-      class="ax-note">불러오는 중…</p></div>{:else if !list.length}<EmptyArt kind="tag" text="태그가 없어요" />{:else}<div
+  class="fv-wrap tg-wrap" style={`padding-top:${top + 6}px`}>{#if list == null}<SkelRows n={6} />{:else if !list.length}<EmptyArt kind="tag" text="태그가 없어요" />{:else}<div
     class="tg-list">{#each list as t (t.name)}<button
       type="button"
       class="bx-chip"

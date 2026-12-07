@@ -130,7 +130,7 @@ const C_jp = jp;
       aria-busy="true">{#each Array.from({ length: 12 }) as _, i (i)}<i></i>{/each}</div>{/if}{#if err}<p
       class="ax-note"
       role="alert"
-      style={styleStr({ padding: "12px 16px" })}>{text(err)}</p>{/if}<div
+      style={styleStr({ padding: "12px 16px" })}>{text(err)} <button type="button" class="fx-btn" onclick={() => { setErr(null); more(true); }}>다시 시도</button></p>{/if}<div
       style={styleStr({ height: 72 })}></div></div><GxScrub scRef={sc2} labelAt={gxGridScrubLabel(sc2, itemsR, tz)} />{#if inline}{:else}<button
     type="button"
     class="rc-back"

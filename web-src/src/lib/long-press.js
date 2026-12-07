@@ -1,6 +1,7 @@
 // 길게 누르기와 여러 장 선택 (sh.gxSel).
 // public/assets/lp-p1.js 를 모듈로 옮긴 것이다. 동작은 같고, 시작할 때 lib/core/boot.js 가 install() 을 한 번 부른다.
 import { sh } from "./core/shared.js";
+import { notice } from "./snack.js";
 /* 전역 길게 누르기 + 사진 여러 장 선택 (0.26.0)
  * - 인식기는 하나: 350ms 동안 10px 안에서 손가락이 머물면 "길게 누름". 스크롤·핀치(손가락 둘)가 시작되면 취소한다.
  * - 길게 누른 뒤 손가락을 떼면 따라오는 click 은 한 번 삼킨다 (사진이 열리지 않게).
@@ -16,14 +17,14 @@ export function install() {
   var HOLD = 350, SLOP = 10, CAP = 2000;
   var TILE = "[data-gxid]", HEAD = ".gx-sec", CARD = ".ax-card[data-fxid]", SKEL = ".gx-skel", FCARD = ".fx-root .fx-card[data-fxid]";   // 0.81.0: 폴더 칸 길게 누르기 = 폴더 메뉴
   var S = { ids: new Set(), on: false };
-  var pend = null, press = null, drag = null, fired = 0, firedId = -1, swallow = 0, bar = null, pill = null, sheet = null, toastT = 0, tz = null;
+  var pend = null, press = null, drag = null, fired = 0, firedId = -1, swallow = 0, bar = null, pill = null, sheet = null, tz = null;
 
   var css = "" +
     "[data-gxid],.gx-skel,.gx-sec,.fx-card,.ax-card{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}" +
     "[data-gxid] img{-webkit-touch-callout:none;-webkit-user-drag:none}" +
     ".lp-mode .fx-cell,.lp-mode .fx-fr{position:relative}" +
     ".lp-mode [data-gxid]::after{content:'';position:absolute;left:6px;top:6px;width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.35);pointer-events:none;z-index:2}" +
-    ".lp-mode [data-gxid].lp-on::after{border-color:#2563eb;background:#2563eb url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E\") center/16px no-repeat}" +
+    ".lp-mode [data-gxid].lp-on::after{border-color:#4b4fd9;background:#4b4fd9 url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E\") center/16px no-repeat}" +
     ".lp-mode .lp-on img{opacity:.72}" +
     ".lp-bar{position:fixed;left:0;right:0;top:0;z-index:90;display:flex;align-items:center;gap:2px;height:calc(56px + env(safe-area-inset-top));box-sizing:border-box;padding:env(safe-area-inset-top) 8px 0;background:var(--bx-canvas,#fff);color:var(--bx-t1,#111);border-bottom:1px solid var(--bx-line2,#ddd);font-family:inherit}" +
     ".lp-bar button{border:0;background:none;color:inherit;font:inherit;cursor:pointer}" +
@@ -34,7 +35,7 @@ export function install() {
     /* 0.66.0: 선택 중에는 어디를 눌러도 브라우저의 길게 누르기 메뉴·글자 선택이 뜨지 않게 */
     "html.lp-mode body,html.lp-mode body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}" +
     "html.lp-mode input,html.lp-mode textarea{-webkit-user-select:text;user-select:text}" +
-    ".lp-bar .lp-sa-t{flex-shrink:0;min-height:44px;padding:0 12px;border-radius:999px;font-size:14px;font-weight:600;color:var(--bx-acc,#2563eb)}.lp-bar .lp-sa-t:active{background:rgba(127,127,127,.18)}.lp-bar .lp-sa-t:disabled{opacity:.4}" +
+    ".lp-bar .lp-sa-t{flex-shrink:0;min-height:44px;padding:0 12px;border-radius:999px;font-size:14px;font-weight:600;color:var(--bx-blue,#4b4fd9)}.lp-bar .lp-sa-t:active{background:rgba(127,127,127,.18)}.lp-bar .lp-sa-t:disabled{opacity:.4}" +
     ".lp-bar .lp-ic{flex-shrink:0;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:999px}" +
     ".gx-sec-c{cursor:pointer}" +
     /* 0.68.2: 선택 중에는 위쪽 알약과 아래 메뉴를 숨겨 선택 막대만 남긴다 */
@@ -49,19 +50,14 @@ export function install() {
     ".lp-sheet h3{margin:0 0 8px;font-size:16px}" +
     ".lp-sheet button{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--bx-line2,#e5e5e5);background:none;color:inherit;font:inherit;font-size:15px;padding:14px 4px;cursor:pointer}" +
     ".lp-sheet button:disabled{opacity:.5}" +
-    ".lp-sheet p{margin:0 0 6px;font-size:13px;color:var(--bx-t3,#777)}" +
-    ".lp-toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:99;max-width:86vw;padding:9px 14px;border-radius:999px;background:var(--bx-t1,#222);color:var(--bx-canvas,#fff);font-size:13px;pointer-events:none}";
+    ".lp-sheet p{margin:0 0 6px;font-size:13px;color:var(--bx-t3,#777)}";
   var st = document.createElement("style");
   st.textContent = css;
   document.head.appendChild(st);
 
-  function toast(t) {
-    var e = document.querySelector(".lp-toast");
-    if (!e) { e = document.createElement("div"); e.className = "lp-toast"; e.setAttribute("role", "status"); document.body.appendChild(e); }
-    e.textContent = t;
-    clearTimeout(toastT);
-    toastT = setTimeout(function () { e.remove(); }, 2600);
-  }
+  /* 0.86.3: 알림은 스낵바 하나로 */
+  function toast(t) { notice(t); }
+
   function buzz() { try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
 
   /* ---- 선택 저장소 */

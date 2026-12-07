@@ -89,7 +89,7 @@ export function useJumps(ctx) {
     };
   });
   closeOnBack(
-    () => ctx.gxTab === "map" || ctx.gxTab === "folder" || ctx.gxTab === "album" || ctx.gxTab === "discover",
+    () => ctx.gxTab !== "timeline",
     () => {
       const r = gxRet;
       gxRet = null;
@@ -103,6 +103,12 @@ export function useJumps(ctx) {
           ctx.gxTab = "timeline";
           setTimeout(() => (ctx.gxTab = r.tab), 220);
         } else ctx.gxSetTab(r.tab);
+        return;
+      }
+      // 0.86.1: 앨범 탭의 바로가기(폴더·즐겨찾기·최근 추가)와 지도의 발견은 뒤로 가면 그 탭으로
+      const up = { folder: "album", fav: "album", recent: "album", discover: "map" }[ctx.gxTab];
+      if (up) {
+        ctx.gxSetTab(up);
         return;
       }
       ctx.gxTab = "timeline";

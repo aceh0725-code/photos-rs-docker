@@ -11,6 +11,7 @@
 | Media Chrome 4.19.3 (Mux) | 번들, `assets/vendor-media-chrome.js` | MIT |
 | Noto Sans KR | `web-src/public/fonts/notosanskr` | SIL OFL 1.1 |
 | Google Sans | `web-src/public/fonts/googlesans` | SIL OFL 1.1 (폴더 안 LICENSE.txt) |
+| Pretendard 1.3.9 (Variable, 필요한 글자 조각만) | `web-src/public/fonts/pretendard` | SIL OFL 1.1 (폴더 안 LICENSE.txt) |
 | Noto Sans 지도 글리프 | `web-src/public/maps/glyphs` | SIL OFL 1.1 |
 | flag-icons 7.6.0 | `web-src/public/maps/flags` | MIT (폴더 안 LICENSE.flag-icons.txt) |
 | 세계·나라 경계 (Natural Earth) | `maps/world.json`, `maps/countries.json` | Public domain |

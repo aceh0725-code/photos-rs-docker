@@ -163,8 +163,49 @@
       });
     }).catch(function () { toast("받지 못했어요"); });
   }
+  /* 0.86.4: 라이브 포토 받기 방법 (본 앱과 같은 문구). 고른 사진에 라이브 포토가 있을 때만 한 번 묻고, 라이브가 아닌 사진은 늘 그대로 받는다.
+     폴더 고르기 창이 누른 직후에만 열리므로 답은 setTimeout 없이 바로 넘긴다. 압축 파일(zip)은 묻지 않고 예전처럼 기기에 맞게 */
+  var dlMode = "pair";
+  function isLive(id) { for (var i = 0; i < items.length; i++) if (items[i].id === id) return !!items[i].live; return false; }
+  function pickLive(has, note, go) {
+    dlMode = "pair";
+    if (!has) { go(); return; }
+    var t = liveTarget(), sc = mk("div", "lp-scrim"), sh = mk("div", "lp-sheet sh-lvs");
+    sc.setAttribute("role", "dialog"); sc.setAttribute("aria-modal", "true");
+    sh.appendChild(mk("p", "sh-lvh", "라이브 포토 받기"));
+    if (note) sh.appendChild(mk("p", "sh-cft", note));
+    function m(label, sub, mode) {
+      var b = mk("button", "", label); b.type = "button"; if (sub) b.appendChild(mk("small", "", sub));
+      b.onclick = function () { sc.remove(); if (mode) { dlMode = mode; go(); } }; sh.appendChild(b);
+    }
+    m("라이브 포토 (이 기기에 맞게)", t === "iphone" ? "사진 앱에 라이브 포토로 들어가요" : t === "galaxy" ? "이 기기의 모션 포토로 받아요" : "", "pair");
+    m("원본 그대로", "변환하지 않고 받은 그대로 받아요", "orig");
+    m("사진만", "", "still");
+    m("영상만", "", "video");
+    m("취소", "", "");
+    sc.appendChild(sh); sc.onclick = function (e) { if (e.target === sc) sc.remove(); }; D.body.appendChild(sc);
+  }
+  /* 짝 MOV 가 따로 있는 사진(아이폰 라이브 포토)은 motion?dl=1 이 파일 이름을 준다 */
+  function movOf(id) {
+    var mov = base + "/motion/" + id + "?dl=1";
+    return fetch(mov, { method: "HEAD", credentials: "same-origin" }).then(function (r) { return r.ok && /attachment/i.test(r.headers.get("content-disposition") || "") ? mov : null; }, function () { return null; });
+  }
+  function getMode(id) {
+    var orig = base + "/original/" + id + "?dl=1";
+    if (dlMode === "still") { saveLink(orig); return Promise.resolve(); }
+    if (dlMode === "video") return fileFrom(base + "/motion/" + id + "?dl=1", id).then(function (f) {
+      var a = D.createElement("a"), u = URL.createObjectURL(f); a.href = u; a.download = f.name; D.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+    }).catch(function () { toast("영상을 받지 못했어요"); });
+    return movOf(id).then(function (mov) {
+      if (!mov) { saveLink(orig); return; }
+      if (liveTarget() === "iphone" && navigator.share) return shareLive([orig, mov], id);
+      saveLink(orig);
+      return new Promise(function (ok) { setTimeout(function () { saveLink(mov); ok(); }, 450); });
+    });
+  }
   /* 0.85.4: 기기 형식으로 바꿀 수 없으면(이미 아이폰 형식인 사진 + MOV 등) "pc" 로 한 번 더 묻는다. 짝 MOV 가 있으면 원본 사진 + 원본 MOV 를 받는다 */
   function getOne(id, t) {
+    if (!t && dlMode !== "pair" && isLive(id)) return getMode(id);
     t = t || liveTarget();
     var plain = function () { saveLink(base + "/original/" + id + "?dl=1"); return Promise.resolve(); };
     var cv = base + "/convert/" + id + "?target=" + t;
@@ -190,7 +231,9 @@
   function nameOf(r, id) {
     var cd = r.headers.get("content-disposition") || "", m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
     try { if (m) return decodeURIComponent(m[1]); } catch (e) {}
-    m = /filename="([^"]+)"/i.exec(cd); return m ? m[1] : "photo-" + id.slice(0, 8);
+    m = /filename="([^"]+)"/i.exec(cd); if (m) return m[1];
+    var ct = (r.headers.get("content-type") || "").split(";")[0];   // 0.86.4: 이름 없는 영상(모션 포토 속 영상)에 확장자
+    return "photo-" + id.slice(0, 8) + (ct === "video/quicktime" ? ".mov" : ct === "video/mp4" ? ".mp4" : "");
   }
   function safeName(n) { return String(n).replace(/[\\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+/, "_").slice(0, 150) || "photo"; }
   function freeName(dir, name) {
@@ -214,8 +257,13 @@
     });
   }
   function fileOne(dir, id, t) {
-    t = t || liveTarget();
     var plain = function () { return saveTo(dir, base + "/original/" + id + "?dl=1", id); };
+    if (!t && dlMode !== "pair" && isLive(id)) {
+      if (dlMode === "still") return plain();
+      if (dlMode === "video") return saveTo(dir, base + "/motion/" + id + "?dl=1", id);
+      return plain().then(function () { return movOf(id); }).then(function (mov) { return mov ? saveTo(dir, mov, id) : null; });
+    }
+    t = t || liveTarget();
     var cv = base + "/convert/" + id + "?target=" + t;
     return fetch(cv, { method: "HEAD", credentials: "same-origin" }).then(function (r) {
       if (!r.ok) return t !== "pc" ? fileOne(dir, id, "pc") : plain();
@@ -263,7 +311,9 @@
     var n = total != null ? total : items.length;
     function every() { return items.map(function (x) { return x.id; }); }
     ask("이 링크의 사진 " + n + "장을 모두 받을까요?\n사진 파일이 하나씩 저장돼요." + (n > 30 ? "\n(많을수록 오래 걸려요)" : ""), function () {
-      downloadIds(function (cb) { toast("목록을 확인하는 중…"); loadRest(function () { cb(every()); }); }, n);
+      pickLive(items.length < n || items.some(function (x) { return x.live; }), n > 1 ? "라이브 포토가 있으면 어떻게 받을지 골라 주세요. 다른 사진은 그대로 받아요." : null, function () {
+        downloadIds(function (cb) { toast("목록을 확인하는 중…"); loadRest(function () { cb(every()); }); }, n);
+      });
     }, "받기", n > 1 ? function () { toast("목록을 확인하는 중…"); loadRest(function () { downloadZip(every()); }); } : null);
   };
 
@@ -289,7 +339,7 @@
   };
   $("sd").onclick = function () {
     var l = ids(); if (!l.length) return;
-    ask("선택한 " + l.length + "장을 받을까요?\n사진 파일이 하나씩 저장돼요.", function () { downloadIds(l); selMode(false); }, "받기", l.length > 1 ? function () { downloadZip(l); selMode(false); } : null);
+    ask("선택한 " + l.length + "장을 받을까요?\n사진 파일이 하나씩 저장돼요.", function () { pickLive(l.some(isLive), l.length > 1 ? "고른 사진에 라이브 포토가 있어요. 라이브 포토만 어떻게 받을지 골라 주세요." : null, function () { downloadIds(l); }); selMode(false); }, "받기", l.length > 1 ? function () { downloadZip(l); selMode(false); } : null);
   };
   var HOLD = 350, SLOP = 10, press = null, drag = null, swallowUntil = 0, G = $("g"), edgeRaf = 0;
   function buzz() { if (navigator.vibrate) { try { navigator.vibrate(12); } catch (x) {} } }
@@ -437,7 +487,7 @@
   }
   function go(d) { if (!LB.hidden) slide(d, true); }
   $("lx").onclick = closeLb; $("lp").onclick = function () { go(-1); }; $("ln").onclick = function () { go(1); };
-  $("ld").onclick = function () { var it = items[cur]; if (it) getOne(it.id); };
+  $("ld").onclick = function () { var it = items[cur]; if (it) pickLive(it.live, null, function () { getOne(it.id); }); };
 
   /* 제스처: 한 손가락 가로 = 넘기기, 세로 = 아래로 닫기 / 위로 정보, 두 손가락 = 확대, 확대 중 한 손가락 = 이동, 두 번 탭 = 확대 토글 */
   var tg = null, lastTap = 0, tapTimer = 0, lastTouchEnd = 0;

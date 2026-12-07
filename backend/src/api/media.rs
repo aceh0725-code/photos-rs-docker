@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use axum::extract::Path;
-use axum::http::Method;
+use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
@@ -587,6 +587,32 @@ pub async fn convert_with(ctx: &Ctx, asset_id: &str, acc: Access) -> ApiResult {
         set_header(&mut resp, "Vary", "Cookie");
         return Ok(resp);
     }
+    let res = convert_get(ctx, asset_id, acc, &target).await;
+    match res {
+        // 0.86.4: HEAD 는 파일을 열지 않고 판단하므로 실제 변환이 실패할 수 있다. 내려받기(dl=1)에서 그러면 404 본문(.json)이
+        // 파일로 저장되지 않게 원본으로 보낸다 ("바꿀 수 없으면 원본 그대로"). 원본 쪽이 권한을 다시 확인한다.
+        Err(e) if e.status == StatusCode::NOT_FOUND && dl(ctx) => {
+            tracing::info!("convert fallback asset={asset_id} why={:?}", e.why);
+            Ok(convert_fallback(ctx))
+        }
+        r => r,
+    }
+}
+
+/// 같은 자리의 원본(사진) 또는 짝 영상 주소. 앞에 경로가 붙은 프록시 뒤에서도 맞게 상대 주소로 보낸다:
+/// /api/assets/{id}/convert → original | motion, /api/s/{token}/convert/{id} → ../original/{id} | ../motion/{id}
+fn convert_fallback(ctx: &Ctx) -> Response {
+    let what = if ctx.q("part").as_deref() == Some("video") { "motion" } else { "original" };
+    let path = ctx.path();
+    let loc = match path.rsplit_once("/convert/") {
+        Some((_, id)) => format!("../{what}/{id}?dl=1"),
+        None => format!("{what}?dl=1"),
+    };
+    Response::builder().status(302).header("Location", loc).header("Cache-Control", "no-store").body(Body::empty()).unwrap()
+}
+
+async fn convert_get(ctx: &Ctx, asset_id: &str, acc: Access, target: &str) -> ApiResult {
+    let target = target.to_string();
     if !ctx.st.settings.media_url.is_empty() {
         return via_media(ctx, "live", asset_id, acc).await;
     }

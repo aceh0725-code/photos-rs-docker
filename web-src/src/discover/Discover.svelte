@@ -1,4 +1,5 @@
 <script>
+  import SkelRows from "../ui/SkelRows.svelte";
   import { sh } from "../lib/core/shared.js";
   import { untrack } from "svelte";
   import { bar } from "../lib/bar.svelte.js";
@@ -39,10 +40,11 @@ let sub = $state.raw("home");
 let tagSel = $state.raw(null);
 const setSub = (v) => { sub = typeof v === "function" ? v(sub) : v; if (sub !== "tag") tagSel = null; };
 let err = $state.raw(null);
+let retry = $state(0);
 const setErr = (v) => { err = typeof v === "function" ? v(err) : v; };
 const ioR = { current: null };
 const rootR = { current: null };
-watch(() => [sk, fx], () => {
+watch(() => [sk, fx, retry], () => {
     let dead = false;
     if (!(rcMem.cards && rcMem.key === sk)) {
       const c = rcLoad(sk);
@@ -203,7 +205,7 @@ let albSel = $state.raw(null);
       onclick={() => (tagSel = t.name, setSub("tag"))}>{text("#" + t.name)}<small>{text(nf(t.count))}</small></button>{/each}</div>{/if}<div
     class="dx-sec"><span>특별한 순간들</span><button
       type="button"
-      onclick={() => setSub("tiles")}>모두 보기</button></div>{#if !data}{#if err}<p class="dx-none">{text(err)}</p>{:else}<p class="dx-none">불러오는 중…</p>{/if}{:else if !plan.length}<p class="dx-none">아직 모아 보여 줄 기록이 없어요</p>{:else}<div
+      onclick={() => setSub("tiles")}>모두 보기</button></div>{#if !data}{#if err}<div class="fx-state" role="alert"><p>{text(err)}</p><button type="button" class="fx-btn" onclick={() => { setErr(null); retry++; }}>다시 시도</button></div>{:else}<SkelRows kind="card" n={4} />{/if}{:else if !plan.length}<p class="dx-none">아직 모아 보여 줄 기록이 없어요</p>{:else}<div
     class="dx-hs dx-hs-rec">{#each plan as { c }, i (c.kind)}{@render recTile(c, i)}{/each}</div>{/if}{#if sum.home && sum.home.kinds && sum.home.kinds.length}<div
     class="dx-sec"><span>종류별</span></div><div
     class="dx-hs">{#each sum.home.kinds as x (x.k)}{#if KN[x.k]}{@render colTile(KN[x.k][0], nf(x.n) + "장", x.cover, KN[x.k][1], () => openList(KN[x.k][0], `/api/discover/items?k=${x.k}&${q}&`), "dx-sm", 9)}{/if}{/each}</div>{/if}{#if sum.home && sum.home.places && sum.home.places.length}<div

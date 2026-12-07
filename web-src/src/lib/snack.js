@@ -61,5 +61,13 @@ export function snack(message, opt) {
     el.appendChild(b);
   }
   document.body.appendChild(el);
-  timer = setTimeout(close, o.ms || (o.onAction ? 7000 : 2600));
+  timer = setTimeout(close, o.ms || (o.onAction ? 7000 : 3000));
+}
+
+/* 0.86.3 (앱과 같게): 모든 알림은 이 스낵바 하나로 뜬다. 안내 3초, 오류 5초, 되돌릴 수 있는 일은 snack(…, {onAction}) 으로 7초.
+   오류인지는 부르는 쪽이 err 로 알려 주고, 모르면 글로 가린다 ("못했어요", "실패" 같은 말). */
+const ERR = /못했|못 했|실패|오류|할 수 없|수 없어요|권한이 없|안 돼요|다시 로그인/;
+export function notice(message, err) {
+  if (!message) return;
+  snack(String(message), { ms: (err == null ? ERR.test(String(message)) : err) ? 5000 : 3000 });
 }

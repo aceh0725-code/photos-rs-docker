@@ -1,4 +1,5 @@
 <script>
+  import SkelRows from "../ui/SkelRows.svelte";
   import EmptyArt from "../ui/EmptyArt.svelte";
   import { sh } from "../lib/core/shared.js";
   import Icon from "../ui/Icon.svelte";
@@ -106,6 +107,13 @@ $effect(() => {
   const a = pillSet(axTools);
   return () => a();
 });
+// 0.86.1 (사용자 결정 2026-12-07): 앱과 같은 앨범 탭 위 바로가기. 휴지통은 기기 휴지통이라 PWA 에는 없다.
+const PT_SC = [
+  { l: "즐겨찾기", d: "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z", go: () => sh.gxGoTab && sh.gxGoTab("fav") },
+  { l: "최근 추가", d: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18z", go: () => sh.gxGoTab && sh.gxGoTab("recent") },
+  { l: "폴더", d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", go: () => sh.gxGoTab && sh.gxGoTab("folder") },
+  { l: "공유 링크", d: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1", go: () => sh.GxFt && sh.GxFt.myLinks && sh.GxFt.myLinks() },
+];
 </script>
 
 
@@ -119,7 +127,12 @@ $effect(() => {
   class={"fx-root ax-root fx-flat fx-cc" + cc2}
   style={styleStr({ "--fx-top": top + "px" })}><!-- 0.56.1 (사용자 요청): "앨범" 제목줄을 없앴다. 위쪽은 알약 높이만큼만 비우고, 내리면 그 자리까지 쓴다 --><div
     {@attach attachRef(bodyR)}
-    class="fx-body ax-lbody">{#if err &&
+    class="fx-body ax-lbody"><nav
+      class="pt-sc"
+      aria-label="바로가기">{#each PT_SC as s (s.l)}<button
+        type="button"
+        class="pt-sc-b"
+        onclick={s.go}><span class="pt-sc-i"><Icon d={s.d} size={22} /></span><span>{s.l}</span></button>{/each}</nav>{#if err &&
           !data}<div
       class="fx-state"
       role="alert"><p>{#if typeof err === "function"}{@render err()}{:else}{err}{/if}</p><button
@@ -138,11 +151,7 @@ $effect(() => {
             onclick={() => answer(i, "accept")}>수락</button></div></div>{/each}</section>{/if}{#if data &&
           albums.length === 0 &&
           !err}<EmptyArt kind="album" text="아직 앨범이 없어요" />{/if}{#if !data &&
-          !err}<div
-      class="fx-state fx-wait"
-      role="status"
-      aria-busy="true"><i
-        class="mx-spin"></i><p>앨범을 불러오는 중</p></div>{/if}{#if albums.length > 0 || data}<div
+          !err}<SkelRows kind="card" n={6} />{/if}{#if albums.length > 0 || data}<div
       class={"fx-folders" + (isList ? " fx-listv" : "")}
       style={styleStr(gst)}><GxCard id="new" name="새 앨범" cover={null}  list={isList} label="새 앨범 만들기" onClick={() => setMk("")} lines={[]} >{#snippet icon()}<Icon k="plus" size={34} />{/snippet}</GxCard>{#each albums as a (a.id)}<GxCard id={a.id} name={a.name} cover={a.cover}  list={isList} label={`앨범 ${a.name}${a.count == null ? "" : ", " + a.count + "개"}`} onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();

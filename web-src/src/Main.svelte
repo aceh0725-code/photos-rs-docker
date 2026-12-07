@@ -28,6 +28,8 @@
   import AvImg from "./ui/AvImg.svelte";
   import NewPhotosPill from "./ui/NewPhotosPill.svelte";
   import GxSearch from "./ui/GxSearch.svelte";
+  import GxFavs from "./ui/GxFavs.svelte";
+  import { notice } from "./lib/snack.js";
   import { useLayoutAnchor } from "./timeline/anchor.svelte.js";
   import { useIslands } from "./timeline/islands.svelte.js";
   import { useScroll } from "./timeline/scroll.svelte.js";
@@ -346,13 +348,10 @@
   }
 
   let gxA = null;
-  let gxTm;
-  let gxN = $state(null);
   let gxMenu = $state(false);
+  // 0.86.3: 알림은 스낵바 하나로
   function gxSoon(m2) {
-    gxN = m2;
-    clearTimeout(gxTm);
-    gxTm = setTimeout(() => (gxN = null), 1800);
+    notice(m2);
   }
   useScopeAndWarm(ctx);
 
@@ -511,7 +510,11 @@
   const ze = $derived(gxLab());
   const Re = Math.min(3, window.devicePixelRatio || 1);
   const Ae = $derived(thumbSizeFor(gxLive != null ? (width - GRID_GAP * (cols - 1)) / cols : q.cellWidth, Re));
-  const tabLabel = $derived(gxTab === "map" ? "지도" : gxTab === "folder" ? "폴더" : gxTab === "album" ? "앨범" : gxTab === "discover" ? "발견" : "타임라인");
+  // 0.86.1: 아래 탭은 3개. 폴더·즐겨찾기·최근 추가는 앨범, 발견은 지도 아래 화면이다
+  const TAB_UP = { folder: "album", fav: "album", recent: "album", discover: "map" };
+  const TAB_NAME = { timeline: "타임라인", album: "앨범", map: "지도", folder: "폴더", discover: "발견", fav: "즐겨찾기", recent: "최근 추가" };
+  const tabLabel = $derived(TAB_NAME[TAB_UP[gxTab] || gxTab] || "타임라인");
+  const headTitle = $derived(TAB_NAME[gxTab] || "타임라인");
   const initial = (i.account || "?").slice(0, 1).toUpperCase();
 
   function fromTile(e, id) {
@@ -574,19 +577,21 @@
     return () => document.removeEventListener("pointerdown", f, true);
   });
   const gxSetTab = (t) => whenTab(t, () => gxTabSwitch(() => (gxTab = t), (f) => flushSync(f)));
+  function goTab(k, now) {
+    const go = () => {
+      gxTab = k;
+      gxHide = false;
+    };
+    if (now) go();
+    else whenTab(k, () => gxTabSwitch(go, (f) => flushSync(f)));
+  }
+  // 앨범 탭 바로가기·지도 메뉴·위치 알림이 하위 화면(folder, fav, recent, discover)을 연다
+  sh.gxGoTab = (k) => goTab(k);
   function pickTab(t0, on) {
-    const L = t0.label;
-    if (L === "타임라인" || L === "발견" || L === "지도" || L === "폴더" || L === "앨범") {
-      const go = () => {
-        gxTab = L === "지도" ? "map" : L === "폴더" ? "folder" : L === "앨범" ? "album" : L === "발견" ? "discover" : "timeline";
-        gxHide = false;
-      };
-      const k = L === "지도" ? "map" : L === "폴더" ? "folder" : L === "앨범" ? "album" : L === "발견" ? "discover" : "timeline";
-      if (on) go();
-      else whenTab(k, () => gxTabSwitch(go, (f) => flushSync(f)));
-      return;
-    }
-    on || gxSoon(`${L} 기능은 준비 중이에요`);
+    const k = { 타임라인: "timeline", 앨범: "album", 지도: "map" }[t0.label];
+    if (!k) return;
+    // 하위 화면에서 그 탭을 누르면 탭 첫 화면으로
+    goTab(k, on && gxTab === k);
   }
   $effect(() => observeWidth(f, (w) => (width = w)));
   const inRange = (ix) => !!range && ix >= range.startIndex && ix <= range.endIndex;
@@ -607,7 +612,12 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="gx-scrim gx-scrim-out" onclick={() => (gxMenu = false)}></div>
   {/if}
-  <header {@attach pillW} class="gx-header gx-hpill z-20{bar.hide && !gxMenu && !bar.q ? ' gx-hide' : ''}{bar.q ? ' gx-hp-q' : ''}{gxMenu ? ' gx-menu-open' : ''}" data-tab={gxTab}>
+  <header {@attach pillW} class="gx-header gx-hpill gx-pthead z-20{bar.hide && !gxMenu && !bar.q ? ' gx-hide' : ''}{bar.q ? ' gx-hp-q' : ''}{gxMenu ? ' gx-menu-open' : ''}" data-tab={gxTab}>
+    <!-- 0.86.1 Pt 머리글: 왼쪽 "Pt" + 화면 이름, 오른쪽 검색 · 올리기 · 프로필 -->
+    <div class="gx-ptl">
+      {#if TAB_UP[gxTab]}<button type="button" class="gx-iconbtn gx-ptback" aria-label="뒤로" onclick={() => history.back()}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+      {:else}<b class="gx-ptm" aria-hidden="true">Pt</b>{/if}<span aria-hidden="true">{headTitle}</span>
+    </div>
     <div class="gx-actions">
       {#if bar.t}{@render bar.t()}{/if}
       {#if gxTab === "map"}
@@ -623,6 +633,9 @@
 {@render searchBtn()}
         {/if}
       {/if}
+      <button type="button" class="gx-iconbtn gx-upb" aria-label="올리기" title="올리기" onclick={() => sh.GxFt && sh.GxFt.uploadQueue && sh.GxFt.uploadQueue()}>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14" /></svg>
+      </button>
       <button type="button" onclick={() => (gxMenu = !gxMenu)} class="gx-avatar" aria-label="프로필" aria-expanded={gxMenu} title={i.account}>
         {initial}<AvImg />{#if gxVm}<i class="gx-vm" aria-label="새 버전이 있어요">!</i>{/if}
       </button>
@@ -789,6 +802,15 @@
       {@const Discover = Tabs.discover}
       {#key "d" + gxRk}<Discover tz={i.timezone} toast={gxSoon} top={gxH} scope={gxSc} />{/key}
     {/if}
+    {#if gxTab === "fav" || gxTab === "recent"}
+      <!-- 0.86.1: 앨범 탭 바로가기의 즐겨찾기·최근 추가 (발견에 있던 것과 같은 목록) -->
+      <div class="fx-root dx-root dx-flat" style="--fx-top:{gxH}px">
+        <div class="fv-wrap">
+          {#if gxTab === "fav"}<GxFavs inline={true} tz={i.timezone} topPad={gxH} />
+          {:else}{#key "new"}<GxFavs inline={true} tz={i.timezone} topPad={gxH} src="/api/recent?" title="최근 추가" empty="아직 추가된 사진이 없어요." />{/key}{/if}
+        </div>
+      </div>
+    {/if}
     <AxHost toast={gxSoon} />
     {#if psOpen}
       <GxSearch tz={i.timezone} hidden={psHidden} onClose={() => (psOpen = false)} onFolder={psFolder} onRegion={psRegion} />
@@ -798,11 +820,11 @@
         <Skel top={gxH} />
       {:else}
         <EmptyArt kind="photo" text={N.isError ? "목록을 불러오지 못했습니다." : "표시할 사진이 없습니다."} />
+        {#if N.isError}<div class="fx-state pt-retry"><button type="button" class="fx-btn" onclick={() => void N.refetch()}>다시 시도</button></div>{/if}
       {/if}
     {/if}
   </div>
   <NavTabs cur={tabLabel} onpick={pickTab} />
   {#if gxSet && Tabs.settings}{@const Settings = Tabs.settings}<Settings session={i} onBack={() => (gxSet = false)} onLogout={() => ((gxSet = false), u())} />{/if}
-  {#if gxN}<div class="gx-toast" role="status">{gxN}</div>{/if}
   <NewPhotosPill />
 </div>

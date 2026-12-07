@@ -763,7 +763,11 @@ $effect(() => pillSet(mxPill));
     role="menuitemradio"
     aria-checked={vmCur === k}
     class={vmCur === k ? "on" : ""}
-    onclick={() => setView(k)}>{t}{#if vmCur === k}{@render ico("M5 12.5l4.5 4.5L19 7.5", 18)}{/if}</button>{/each}</div>{/if}{/snippet}
+    onclick={() => setView(k)}>{t}{#if vmCur === k}{@render ico("M5 12.5l4.5 4.5L19 7.5", 18)}{/if}</button>{/each}<!-- 0.86.1: 아래 탭에서 빠진 발견은 여기서 연다 --><button
+    type="button"
+    role="menuitem"
+    class="mx-vm-dx"
+    onclick={() => ((vmOpen = false), sh.gxGoTab && sh.gxGoTab("discover"))}>발견</button></div>{/if}{/snippet}
 {#snippet panel()}<section
   {@attach attachRef(sheetR)}
   class={"mx-panel" + (desk ? " mx-side" : " mx-sheet mx-s" + sheet)}

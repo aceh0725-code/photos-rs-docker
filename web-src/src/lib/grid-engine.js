@@ -536,7 +536,7 @@ export function install() {
     ".ge-t .gx-skel{position:absolute;inset:0}" +
     ".ge-h{position:absolute;left:0;top:0}" +
     ".lp-mode .ge-t::after{content:'';position:absolute;left:6px;top:6px;width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.35);z-index:2}" +
-    ".lp-mode .ge-t.lp-on::after{border-color:#2563eb;background:#2563eb url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E\") center/16px no-repeat}" +
+    ".lp-mode .ge-t.lp-on::after{border-color:#4b4fd9;background:#4b4fd9 url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E\") center/16px no-repeat}" +
     ".lp-mode .ge-t.lp-on img{opacity:.72}";
   function addCss() { if (document.getElementById("ge-css")) return; var st = document.createElement("style"); st.id = "ge-css"; st.textContent = css; document.head.appendChild(st); }
   function perfStore(rec) {

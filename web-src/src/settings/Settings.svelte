@@ -1,5 +1,6 @@
 <script>
   import { sh } from "../lib/core/shared.js";
+  import { notice } from "../lib/snack.js";
   import Icon from "../ui/Icon.svelte";
   import { untrack } from "svelte";
   import { text, styleStr, noFalse, attachRef } from "../lib/dom.js";
@@ -33,8 +34,6 @@ let devWhy = $state.raw("");
 let devMid = $state.raw(null);
 let devB = $state.raw(null);
 const setDevB = (v) => { devB = typeof v === "function" ? v(devB) : v; };
-let msg = $state.raw(null);
-const setMsg = (v) => { msg = typeof v === "function" ? v(msg) : v; };
 let pg = $state.raw(null);
 // 목록에서 하위 메뉴로 들어갈 때 목록 스크롤 자리를 기억해 두고, 돌아오면 그 자리로 (목록은 새로 그려져 맨 위로 가 있었다)
 const listY = { current: 0 };
@@ -163,10 +162,7 @@ function clr() {
         : Promise.resolve()
       ).then(() => {
         cnt();
-        setMsg(
-          "기기에 저장된 캐시를 비웠어요",
-        );
-        setTimeout(() => setMsg(null), 1800);
+        notice("기기에 저장된 캐시를 비웠어요");
       });
     } catch { /* 의도: 저장소를 쓸 수 없는 환경(사생활 보호 모드 등)이면 건너뜀 */ }
   }
@@ -244,7 +240,7 @@ const cols = $derived({
       onclick={() => (pg ? setPg(null) : onBack())}>{@render svg("M15 18l-6-6 6-6", 22)}</button><span
       class="gs-title">{#if pg}{text((SEC.find((x) => x[0] === pg) || [0, "설정"])[1])}{:else}설정{/if}</span><span
       class="gs-sp"></span></header>{#key pg || "list"}<div
-    class="gs-body">{#if pg == null}<GxProfile className="gs-prof" {session} {onLogout} onMsg={(m) => (setMsg(m), setTimeout(() => setMsg(null), 1800))} />{/if}{#if pg === "status"}<div
+    class="gs-body">{#if pg == null}<GxProfile className="gs-prof" {session} {onLogout} onMsg={(m) => notice(m)} />{/if}{#if pg === "status"}<div
   class="gs-sec"><span>썸네일</span>{#if st}<span
     class={"gs-state" + (fin ? "" : " gs-live")}>{#if !fin}<i></i>{/if}{#if fin}{#if tot}완료{:else}사진 없음{/if}{:else}{`생성 중 • ${pct}%`}{/if}</span>{/if}</div><div
   class="gs-card">{#if err && !st}<div
@@ -356,6 +352,4 @@ const cols = $derived({
     class="gs-row gs-col"><span
       class="gs-k">지도 데이터</span><span
       class="gs-sm gs-credit">지도 데이터 © OpenStreetMap contributors (ODbL) · 벡터 타일 © OpenMapTiles (CC-BY 4.0) · 제공 OpenFreeMap · 지도 표시 MapLibre GL JS (BSD-3-Clause) · 간단한 세계 지도 Natural Earth (공공 영역)</span></div></div><div
-  class="gs-pad"></div>{/if}{#if pg == null}{@render secList(setPg)}{/if}</div>{/key}{#if msg}<div
-    class="gs-toast"
-    role="status">{text(msg)}</div>{/if}</div>
+  class="gs-pad"></div>{/if}{#if pg == null}{@render secList(setPg)}{/if}</div>{/key}</div>

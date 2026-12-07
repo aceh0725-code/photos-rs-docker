@@ -5,7 +5,7 @@ import { csrfToken } from "../lib/core/net.js";
 import { FX_ICON, fxPlace } from "../lib/core/folders.js";
 import { gxMo } from "../lib/core/registry.js";
 import { gxFavS, gxFavN } from "../lib/core/backstack.js";
-import { snack } from "../lib/snack.js";
+import { snack, notice } from "../lib/snack.js";
 /* GxFt: 태그 · 공유 · 편집 · 더보기 · 올리기 (0.40.7). 번들과는 csrfToken(가져오기), sh.gxBack 으로만 닿는다. 원본은 읽기만 한다. */
 export function install() {
   var W = window, D = document;
@@ -22,12 +22,8 @@ export function install() {
         return r.status === 204 ? null : r.json();
       });
   }
-  var toastT = 0, toastEl = null;
-  function toast(t) {
-    if (!toastEl) { toastEl = el("div", "ft-toast"); toastEl.setAttribute("role", "status"); D.body.appendChild(toastEl); }
-    toastEl.textContent = t; toastEl.classList.add("on");
-    clearTimeout(toastT); toastT = setTimeout(function () { toastEl.classList.remove("on"); }, 2200);
-  }
+  /* 0.86.3: 알림은 스낵바 하나로 */
+  function toast(t) { notice(t); }
   /* 겹쳐 뜨는 창. 뒤로가기 한 번에 맨 위 창부터 닫힌다. */
   function layer(title, cls) {
     var back = el("div", "ft-back" + (/ft-upload-full/.test(cls || "") ? " ft-upload-full" : "")), box = el("div", "ft-box " + (cls || "")), head = el("div", "ft-head");
@@ -236,9 +232,9 @@ export function install() {
     dlBar.querySelector(".ft-dlt").textContent = msg; dlBar.classList.remove("ind"); dlBar.classList.add("end"); dlBar.querySelector("b").style.width = "100%";
     clearTimeout(dlT); dlT = setTimeout(function () { dlBar && dlBar.classList.remove("on"); }, 3200);
   }
-  function dlRun(item, done) {
+  function dlRun(item, done, plain) {
     dlProg(0, 0, "원본을 받는 중…");
-    dlWithPair(item.id).then(function (p) {
+    (plain ? dlPlain : dlWithPair)(item.id).then(function (p) {
       dlEnd(p === "live" ? "공유 창에서 '이미지 저장'을 누르면 라이브 포토로 저장돼요" : p === "conv" ? "이 기기에 맞는 모션 포토로 바꿔 받았어요" : p ? "받기 시작: 사진 + 라이브 포토 동영상(.MOV)" : "받기 시작했어요 · 진행은 기기의 다운로드 알림에서 봐요");
       if (done) done();
     }, function () { dlEnd("받지 못했어요"); });
@@ -254,13 +250,27 @@ export function install() {
   T.download = function (item, done) {
     fetch("/api/assets/" + item.id + "/motion", { method: "HEAD", credentials: "same-origin" }).then(function (r) { return r.ok; }, function () { return false; }).then(function (live) {
       if (!live) { dlRun(item, done); return; }
-      var L = layer("라이브 포토 받기", "ft-small ft-menu");
-      function m(label, f) { var b = el("button", "ft-mi", label); b.type = "button"; b.onclick = function () { L.close(); setTimeout(f, 220); }; L.body.appendChild(b); }
-      m("라이브 포토 (이 기기에 맞게)", function () { dlRun(item, done); });
-      m("사진만", function () { dlProg(0, 0, "사진을 받는 중…"); dlOne("/api/assets/" + item.id + "/original?dl=1"); setTimeout(function () { dlEnd("사진 받기 시작했어요"); if (done) done(); }, 400); });
-      m("영상만", function () { dlVideoOnly(item.id, done); });
+      liveMenu(null, function (mode) {
+        if (mode === "pair" || mode === "orig") dlRun(item, done, mode === "orig");
+        else if (mode === "video") dlVideoOnly(item.id, done);
+        else { dlProg(0, 0, "사진을 받는 중…"); dlOne("/api/assets/" + item.id + "/original?dl=1"); setTimeout(function () { dlEnd("사진 받기 시작했어요"); if (done) done(); }, 400); }
+      });
     });
   };
+  /* 0.86.4: 라이브 포토 받기 방법. 문구는 앱의 받기 창과 같고, 앱에 없는 "원본 그대로"(바꾸지 않고 저장된 파일 그대로)를 더했다 */
+  function liveMenu(note, pick) {
+    var L = layer("라이브 포토 받기", "ft-small ft-menu"), t = liveTarget();
+    if (note) L.body.appendChild(el("p", "ft-note", note));
+    function m(label, sub, mode) {
+      var b = el("button", "ft-mi"), col = el("span", "ft-mi-c"); b.type = "button";
+      col.appendChild(el("span", "", label)); if (sub) col.appendChild(el("small", "ft-mi-s", sub)); b.appendChild(col);
+      b.onclick = function () { L.close(); setTimeout(function () { pick(mode); }, 220); }; L.body.appendChild(b);
+    }
+    m("라이브 포토 (이 기기에 맞게)", t === "iphone" ? "사진 앱에 라이브 포토로 들어가요" : t === "galaxy" ? "이 기기의 모션 포토로 받아요" : "", "pair");
+    m("원본 그대로", "변환하지 않고 받은 그대로 받아요", "orig");
+    m("사진만", "", "still");
+    m("영상만", "", "video");
+  }
   /* 여러 장 원본 받기: 브라우저가 한꺼번에 여러 내려받기를 막는 경우가 있어 한 장씩 간격을 두고 시작한다 (처음 한 번 '여러 파일 허용' 확인이 뜰 수 있다).
      모두 브라우저에 넘기고 나면 done(다중선택 해제) 을 부른다. */
   // 0.66.0: 목록에서 이미 알려 준 사진(motion 표시)은 서버에 묻지 않는다. 모르는 사진만 HEAD 로 확인.
@@ -289,6 +299,7 @@ export function install() {
     ids.reduce(function (p, id) {
       return p.then(function () {
         if (mode === "pair") return dlWithPair(id);
+        if (mode === "orig") return dlPlain(id);
         return isLive(id).then(function (lv) {
           if (!lv) return dlWithPair(id);
           if (mode === "still") { dlOne("/api/assets/" + id + "/original?dl=1"); return false; }
@@ -310,12 +321,7 @@ export function install() {
     anyLive(ids).then(function (has) {
       if (dlBar) dlBar.classList.remove("on");
       if (!has) { dlMany(ids, done, "pair"); return; }
-      var L = layer("라이브 포토 받기", "ft-small ft-menu");
-      L.body.appendChild(el("p", "ft-note", "고른 사진에 라이브 포토가 있어요. 라이브 포토만 어떻게 받을지 골라 주세요."));
-      function m(label, mode) { var b = el("button", "ft-mi", label); b.type = "button"; b.onclick = function () { L.close(); setTimeout(function () { dlMany(ids, done, mode); }, 220); }; L.body.appendChild(b); }
-      m("라이브 포토 (이 기기에 맞게)", "pair");
-      m("사진만", "still");
-      m("영상만", "video");
+      liveMenu("고른 사진에 라이브 포토가 있어요. 라이브 포토만 어떻게 받을지 골라 주세요.", function (mode) { dlMany(ids, done, mode); });
     });
   };
   /* 0.63.0: 여러 장 선택에서 즐겨찾기 담기/빼기, 태그 달기를 한 번에 */

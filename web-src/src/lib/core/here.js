@@ -17,7 +17,7 @@ function show(title, lines, place) {
   if (place) { var p = el("span", "gx-here-p", place); p.setAttribute("data-nt", "1"); c.appendChild(p); }
   var row = el("div", "gx-here-r");
   var go = el("button", "gx-here-b gx-here-go", "기록 보기"); go.type = "button";
-  go.onclick = function () { var t = document.querySelectorAll(".gx-tab"); t[1] && t[1].click(); c.remove(); };
+  go.onclick = function () { if (sh.gxGoTab) sh.gxGoTab("discover"); c.remove(); };
   var x = el("button", "gx-here-b", "닫기"); x.type = "button"; x.onclick = function () { c.remove(); };
   row.appendChild(go); row.appendChild(x); c.appendChild(row);
   document.body.appendChild(c);

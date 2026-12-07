@@ -1,4 +1,5 @@
 <script>
+  import SkelRows from "../ui/SkelRows.svelte";
   import EmptyArt from "../ui/EmptyArt.svelte";
   import { noted } from "../lib/core/safe.js";
   import { sh } from "../lib/core/shared.js";
@@ -603,11 +604,7 @@ $effect(() => { cur; pathOpen = false; });
     onclick={fnOrNull(stack.length > 1 ? goUp : goRoot)}>{#if stack.length > 1}상위 폴더로{:else}처음으로{/if}</button>{:else if err === "net"}<button
     type="button"
     class="fx-btn"
-    onclick={() => load(cur, 0)}>다시 시도</button>{/if}</div>{:else if !d}<div
-  class="fx-state fx-wait"
-  role="status"
-  aria-busy="true"><i
-    class="mx-spin"></i><p>폴더를 불러오는 중</p></div>{:else}{@const showFolders = prefs.kind !== "photo" && prefs.kind !== "video"}{@const showFiles = prefs.kind !== "folder"}{@const f = d.folder}{@const cs = cur != null ? statOf(cur) : null}{@const list = (d.folders || []).filter((x) => !isHidden(x.id))}{@const secs = d.sections || []}{@const empty =
+    onclick={() => load(cur, 0)}>다시 시도</button>{/if}</div>{:else if !d}<SkelRows />{:else}{@const showFolders = prefs.kind !== "photo" && prefs.kind !== "video"}{@const showFiles = prefs.kind !== "folder"}{@const f = d.folder}{@const cs = cur != null ? statOf(cur) : null}{@const list = (d.folders || []).filter((x) => !isHidden(x.id))}{@const secs = d.sections || []}{@const empty =
       cur == null
         ? !secs.some(
             (x) =>

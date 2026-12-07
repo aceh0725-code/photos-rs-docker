@@ -1,4 +1,5 @@
 import { sh } from "./shared.js";
+import { snack } from "../snack.js";
 import { noted } from "./safe.js";
 import { axApi } from "./albums.js";
 
@@ -57,15 +58,8 @@ export function gxExitToast() {
   try {
     sh.gxNavLog && sh.gxNavLog("exitToast");
   } catch { /* 의도: 진단 기록·미리 받기 실패는 화면에 영향 없음 */ }
-  const old = document.querySelector(".gx-exit-toast");
-  old && old.remove();
-  const e = document.createElement("div");
-  e.className = "gx-exit-toast";
-  e.setAttribute("role", "status");
-  e.textContent =
-    "한 번 더 누르면 앱이 종료됩니다";
-  document.body.appendChild(e);
-  setTimeout(() => e.remove(), 2400);
+  // 0.86.3: 스낵바 하나로. 다시 누를 수 있는 시간(2.4초) 동안만 보인다
+  snack("한 번 더 누르면 앱이 종료됩니다", { ms: 2400 });
 }
 
 export function gxRootBack() {

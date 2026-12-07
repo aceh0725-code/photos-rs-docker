@@ -1,6 +1,7 @@
 // 사진 올리기 화면과 업로드 대기열 (프로필 메뉴의 "업로드" 항목에서 연다).
 // public/assets/up-p42.js 를 모듈로 옮긴 것이다. 동작은 같고, 시작할 때 lib/core/boot.js 가 install() 을 한 번 부른다.
 import { sh } from "../lib/core/shared.js";
+import { notice } from "../lib/snack.js";
 import { csrfToken } from "../lib/core/net.js";
 import { fxMem } from "../lib/core/folders.js";
 import { gpsRedacted } from "../lib/core/gpsredact.js";
@@ -220,8 +221,8 @@ export function install() {
         if (opts.files && opts.files.length) addFiles(opts.files);
       }).catch(function () { info.textContent = "설정을 불러오지 못했어요."; });
     };
-    var toastEl = null, toastT = 0;
-    function toast(t) { if (!toastEl) { toastEl = el("div", "up-toast"); D.body.appendChild(toastEl); } toastEl.textContent = t; toastEl.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(function () { toastEl.classList.remove("on"); }, 3200); }
+    /* 0.86.3: 알림은 스낵바 하나로 */
+    function toast(t) { notice(t); }
 
     /* ---- 업로드 요청 링크 (0.62.4): 로그인 없는 외부인이 지정한 앨범에 올리게 하는 주소 ---- */
     function jfetch(url, method, body) {
