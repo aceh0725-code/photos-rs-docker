@@ -15,7 +15,8 @@ use crate::dsm::{DsmError, Ident};
 use crate::sessions::AppSession;
 use crate::web::*;
 
-const MAX_IDS: usize = 500;
+/// 0.85.4: 500 → 20000 (사용자 요청. 변환도 이 목록 읽기를 같이 쓴다)
+const MAX_IDS: usize = 20000;
 /// 지우는 중인 사진: 같은 사진을 두 요청이 동시에 지우지 않게 (두 번 눌림, 두 기기)
 static BUSY: std::sync::LazyLock<std::sync::Mutex<HashSet<Uuid>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
 
@@ -292,7 +293,12 @@ async fn check(ctx: Ctx, body: Bytes) -> ApiResult {
     Ok(json_with(&out, &NO_STORE))
 }
 
+/// 0.85.4: 장수가 많으면 오래 걸려 앱·프록시가 먼저 끊을 수 있다. 끊겨도 하던 일(지우기·색인 정리)을 중간에 멈추지 않게 따로 돌린다.
 async fn delete(ctx: Ctx, body: Bytes) -> ApiResult {
+    tokio::spawn(delete_run(ctx, body)).await.map_err(|_| ApiError::new(500, "internal error"))?
+}
+
+async fn delete_run(ctx: Ctx, body: Bytes) -> ApiResult {
     ctx.check_origin()?;
     ctx.check_csrf()?;
     let ids = ids_of(&body)?;

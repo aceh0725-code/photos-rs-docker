@@ -18,7 +18,7 @@ use crate::web::*;
 
 const NO_STORE: [(&str, &str); 1] = [("Cache-Control", "private, no-store")];
 const MAX_PER_ASSET: usize = 20;
-const MAX_BULK: usize = 500;
+const MAX_BULK: usize = 20000;
 const NAME_MAX: usize = 30;
 
 const ACCESS: &str = "JOIN asset_vis v ON v.asset_id = at.asset_id \

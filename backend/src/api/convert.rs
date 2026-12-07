@@ -20,7 +20,8 @@ use crate::sessions::AppSession;
 use crate::web::*;
 
 /// 한 번에 바꾸는 장수 (한 장에 몇 초 걸린다)
-const MAX_ITEMS: usize = 20;
+/// 0.85.4: 20 → 20000 (사용자 요청으로 장수 상한을 풀었다. 요청 본문 2MB 안에 들어가는 크기)
+const MAX_ITEMS: usize = 20000;
 const TMP: &str = ".converting.tmp";
 const NO_STORE: [(&str, &str); 1] = [("Cache-Control", "no-store")];
 
@@ -258,7 +259,12 @@ async fn drop_staged(ctx: &Ctx, s: &AppSession, c: &DsmCredentials, files: &[Sta
     }
 }
 
+/// 0.85.4: 장수가 많으면 오래 걸려 앱·프록시가 먼저 끊을 수 있다. 끊겨도 원본을 지우고 이름을 바꾸는 중간에 멈추지 않게 따로 돌린다.
 async fn convert(ctx: Ctx, body: Bytes) -> ApiResult {
+    tokio::spawn(convert_run(ctx, body)).await.map_err(|_| ApiError::new(500, "internal error"))?
+}
+
+async fn convert_run(ctx: Ctx, body: Bytes) -> ApiResult {
     ctx.check_origin()?;
     ctx.check_csrf()?;
     let ids = ids_of(&body)?;

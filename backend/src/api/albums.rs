@@ -35,9 +35,10 @@ use body::*;
 mod history_media;
 use history_media::*;
 
-const MAX_ALBUMS: i64 = 200;
-const MAX_MEMBERS: i64 = 50;
-const MAX_SCOPES: i64 = 20;
+// 0.85.4: 앨범 200 → 10000, 멤버 50 → 1000, 자동 앨범 조건 20 → 1000 (사용자 요청)
+const MAX_ALBUMS: i64 = 10000;
+const MAX_MEMBERS: i64 = 1000;
+const MAX_SCOPES: i64 = 1000;
 const MAX_MANUAL: i64 = 20000;
 const MAX_BATCH: usize = 200;
 const NO_STORE: [(&str, &str); 1] = [("Cache-Control", "private, no-store")];

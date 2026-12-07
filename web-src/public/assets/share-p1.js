@@ -121,9 +121,9 @@
   function mk(tag, c, t) { var e = D.createElement(tag); if (c) e.className = c; if (t != null) e.textContent = t; return e; }
 
   /* ---------- 내려받기 ---------- */
-  function ask(text, yes, label, zip) {
+  function ask(text, yes, label, zip, no) {
     $("cft").textContent = text; $("cfy").textContent = label || "받기"; $("cf").hidden = false; $("cfz").hidden = !zip;
-    $("cfn").onclick = function () { $("cf").hidden = true; };
+    $("cfn").onclick = function () { $("cf").hidden = true; if (no) no(); };
     $("cfy").onclick = function () { $("cf").hidden = true; yes(); };
     $("cfz").onclick = function () { $("cf").hidden = true; zip(); };
   }
@@ -155,18 +155,22 @@
     return Promise.all(urls.map(function (u) { return fileFrom(u, id); })).then(function (files) {
       if (!(navigator.canShare && navigator.canShare({ files: files }))) { urls.forEach(function (u, i) { setTimeout(function () { saveLink(u); }, i * 450); }); return; }
       function go() { return navigator.share({ files: files }).then(function () {}, function (e) { if (e && e.name !== "AbortError") throw e; }); }
+      /* 0.85.4: 여러 장을 차례로 받을 때 다음 사진이 이 확인 창을 덮어쓰지 않게, 답할 때까지 기다린다 */
       return go().then(function () {}, function () {
-        ask("준비됐어요. '저장'을 누른 뒤 공유 창에서 '이미지 저장'을 누르면 사진 앱에 라이브 포토로 들어가요.", function () { go().catch(function () { toast("공유하지 못했어요"); }); }, "저장");
+        return new Promise(function (done) {
+          ask("준비됐어요. '저장'을 누른 뒤 공유 창에서 '이미지 저장'을 누르면 사진 앱에 라이브 포토로 들어가요.", function () { go().catch(function () { toast("공유하지 못했어요"); }).then(done); }, "저장", null, done);
+        });
       });
     }).catch(function () { toast("받지 못했어요"); });
   }
-  function getOne(id) {
-    var t = liveTarget(), plain = function () { saveLink(base + "/original/" + id + "?dl=1"); return Promise.resolve(); };
-    if (!t) return plain();
+  /* 0.85.4: 기기 형식으로 바꿀 수 없으면(이미 아이폰 형식인 사진 + MOV 등) "pc" 로 한 번 더 묻는다. 짝 MOV 가 있으면 원본 사진 + 원본 MOV 를 받는다 */
+  function getOne(id, t) {
+    t = t || liveTarget();
+    var plain = function () { saveLink(base + "/original/" + id + "?dl=1"); return Promise.resolve(); };
     var cv = base + "/convert/" + id + "?target=" + t;
     return fetch(cv, { method: "HEAD", credentials: "same-origin" }).then(function (r) {
-      if (!r.ok) return plain();
-      if (t === "iphone" && (r.headers.get("X-Live-Parts") || "").indexOf("video") >= 0 && navigator.share) return shareLive([cv + "&part=still&dl=1", cv + "&part=video&dl=1"], id);
+      if (!r.ok) return t !== "pc" ? getOne(id, "pc") : plain();
+      if (liveTarget() === "iphone" && (r.headers.get("X-Live-Parts") || "").indexOf("video") >= 0 && navigator.share) return shareLive([cv + "&part=still&dl=1", cv + "&part=video&dl=1"], id);
       saveLink(cv + "&part=still&dl=1");
       if ((r.headers.get("X-Live-Parts") || "").indexOf("video") < 0) return;
       return new Promise(function (ok) { setTimeout(function () { saveLink(cv + "&part=video&dl=1"); ok(); }, 450); });
@@ -209,12 +213,12 @@
       });
     });
   }
-  function fileOne(dir, id) {
-    var t = liveTarget(), plain = function () { return saveTo(dir, base + "/original/" + id + "?dl=1", id); };
-    if (!t) return plain();
+  function fileOne(dir, id, t) {
+    t = t || liveTarget();
+    var plain = function () { return saveTo(dir, base + "/original/" + id + "?dl=1", id); };
     var cv = base + "/convert/" + id + "?target=" + t;
     return fetch(cv, { method: "HEAD", credentials: "same-origin" }).then(function (r) {
-      if (!r.ok) return plain();
+      if (!r.ok) return t !== "pc" ? fileOne(dir, id, "pc") : plain();
       var two = (r.headers.get("X-Live-Parts") || "").indexOf("video") >= 0;
       return saveTo(dir, cv + "&part=still&dl=1", id).then(function () { return two ? saveTo(dir, cv + "&part=video&dl=1", id) : null; });
     }, plain);

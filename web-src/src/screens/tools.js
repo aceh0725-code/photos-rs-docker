@@ -574,7 +574,7 @@ export function install() {
   /* 0.81.0: 설정 > 저장공간 절약에서 고른 사진 지우기. 먼저 권한·읽기 전용을 확인하고, 하나라도 안 되면 아무것도 지우지 않는다. */
   T.delChecked = function (ids, done) {
     if (!ids || !ids.length) return;
-    if (ids.length > 500) { toast("한 번에 500장까지 지울 수 있어요"); return; }
+    if (ids.length > 20000) { toast("한 번에 20000장까지 지울 수 있어요"); return; }
     api("/api/assets/delete/check", "POST", { ids: ids }).then(function (r) {
       if (r && r.ok) delMany(ids, done);
       else toast(r && r.read_only_mount ? "읽기 전용으로 연결된 폴더의 사진이 있어 지울 수 없어요" : r && r.denied ? "삭제 권한이 없는 사진이 있어요" : "지울 수 없는 사진이 섞여 있어요" + unkText(r));

@@ -80,6 +80,8 @@ pub(super) async fn converted(ctx: &Ctx, asset_id: &str, target: &str) -> Option
     }
     let st = &ctx.st;
     let row = media::authorized_row(ctx, asset_id, stream::MOTION_SQL, media::PUBLIC).await.ok()?;
+    // 0.85.4: 이미 아이폰 형식(사진 + 짝 MOV)이라 바꿀 것이 없으면 "pc" 처럼 원본 사진 + 원본 MOV 를 담는다 (예전에는 사진만 담겼다)
+    let target = if target == "iphone" && crate::media_server::plan(&row, "iphone").is_err() && crate::media_server::plan(&row, "pc").is_ok() { "pc" } else { target };
     let parts = crate::media_server::plan(&row, target).ok()?;
     let rel = row.s(2);
     let pair = row.os(14);
