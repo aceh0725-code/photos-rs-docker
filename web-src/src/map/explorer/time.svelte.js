@@ -73,17 +73,45 @@ function tcCells(T, w) {
     let out = [];
     for (let j = 0; j < acc.length; j++)
       if (acc[j]) out.push([T.cells[j][0], T.cells[j][1], acc[j]]);
-    if (out.length > 1500) {
-      out.sort((a, b2) => b2[2] - a[2]);
-      out.length = 1500;
-    }
     return out;
+  }
+// 0.88.7 (앱 0.21.19 와 같게, 폰): 그 시간대에 사진이 주로 있는 곳을 따라간다. 1도 칸마다 수를 더해 가장 많은 칸과
+// 그 둘레 3×3 의 칸들에 맞춘 가운데로(확대는 12까지). 그 가운데가 이미 화면 안쪽 60% 에 있으면 그대로 둔다
+function follow(m, all, final) {
+    const sum = new Map();
+    let top = null, most = 0;
+    for (const c of all) {
+      const k = Math.floor(c[0]) + "," + Math.floor(c[1]),
+        v = (sum.get(k) || 0) + c[2];
+      sum.set(k, v);
+      if (v > most) (most = v), (top = k);
+    }
+    if (top == null) {
+      final && ctx.toast("이 시간대에는 위치가 있는 사진이 없어요");
+      return;
+    }
+    const [ty, tx] = top.split(",").map(Number);
+    let w = 180, e = -180, s = 90, n = -90;
+    for (const c of all) {
+      if (Math.abs(Math.floor(c[0]) - ty) > 1 || Math.abs(Math.floor(c[1]) - tx) > 1) continue;
+      s = Math.min(s, c[0]); n = Math.max(n, c[0]); w = Math.min(w, c[1]); e = Math.max(e, c[1]);
+    }
+    const cx = (w + e) / 2, cy = (s + n) / 2;
+    try {
+      const b = m.getBounds(), bw = b.getWest(), be = b.getEast(), bs = b.getSouth(), bn = b.getNorth(),
+        dx = (be - bw) * 0.2, dy = (bn - bs) * 0.2;
+      if (cy >= bs + dy && cy <= bn - dy && mxInView(cy, cx, { w: bw + dx, e: be - dx, s: -90, n: 90 })) return;
+      const cam = m.cameraForBounds([[w, s], [e, n]], { padding: 64 });
+      m.easeTo({ center: [cx, cy], zoom: Math.min(12, (cam && cam.zoom) || 12), duration: final ? 450 : 300 });
+    } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
   }
 function tcShow(w, final) {
     const T = ctx.mem.tc && ctx.mem.tc.sc === mxSc ? ctx.mem.tc : null,
       m = ctx.C.map;
     if (!T || !m) return false;
-    const cs = tcCells(T, w);
+    const all = tcCells(T, w);
+    let cs = all;
+    if (cs.length > 1500) cs = [...all].sort((a, b2) => b2[2] - a[2]).slice(0, 1500);
     ctx.C.cells = cs;
     ctx.C.cellTk = "~";
     let hx = 1;
@@ -94,7 +122,12 @@ function tcShow(w, final) {
     if (m.getSource("mx-cells")) mxHeatSwap(m, ctx.C.data, geo, hx);
     ctx.updApprox();
     const now = performance.now();
-    if (cs.length && (final || now - (ctx.C.tcLook || 0) > 280)) {
+    if (!ctx.desk) {
+      if (final || now - (ctx.C.tcLook || 0) > 300) {
+        ctx.C.tcLook = now;
+        follow(m, all, final);
+      }
+    } else if (cs.length && (final || now - (ctx.C.tcLook || 0) > 280)) {
       ctx.C.tcLook = now;
       let band = null;
       try {
@@ -158,7 +191,8 @@ function setTimeWin(w, final) {
     if (final) {
       F.cells.end();
       F.photos.end();
-      w && fitTime(w);
+      // 폰은 손을 뗄 때 follow 가 한 번 더 옮긴다 (tcShow)
+      w && ctx.desk && fitTime(w);
     } else {
       local || (F.cells.move(), F.photos.move());
       ctx.setList((c) => (c.pending ? c : { ...c, pending: true }));

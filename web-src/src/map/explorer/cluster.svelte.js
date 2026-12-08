@@ -1,5 +1,6 @@
 // 지도 나라·지역 묶음(cq): 켜고 끄기, 묶음 그리기, 고른 곳 사진 받기, 그곳으로 날아가기 (MapExplorer.svelte 에서 나눔, FE-3).
 import { csrfToken } from "../../lib/core/net.js";
+import { mxPoint } from "../../lib/core/map-sheet.js";
 import { mxSc } from "../../lib/core/map-data.js";
 import { MX_HEAT } from "../../lib/core/map-heat.js";
 import { mxCqLoad, mxCqCount, mxCqSubCount } from "../../lib/core/map-country.js";
@@ -117,11 +118,42 @@ async function cqRun(tok) {
       sel: o && o.sel,
     }));
     if (ctx.cqMode === "city") cityFetch(tok);
-    const vis2 = (kf.features.length ? G2.sub : G2.c).filter((r) => r.n);
     // 경계 조각을 받아 다시 칠할 때는 지도를 옮기지 않는다
     const first = ctx.C.cqFitTok !== tok;
     ctx.C.cqFitTok = tok;
-    if (m && vis2.length && first) {
+    first && cqFit(tok);
+  }
+// 0.88.7 (앱 0.21.19 와 같게): 메뉴에서 나라·도시 보기로 바꿀 때만 옮긴다. 폰은 위치 권한이 이미 있으면 현재 위치로
+// (나라 4.5, 도시 8), 위치를 모르면 사진이 있는 나라 전체에 맞춘다. 권한을 새로 묻지는 않는다
+function cqFit(tok) {
+    const m = ctx.C.map, G2 = ctx.C.cqG;
+    if (!m || !G2) return;
+    const all = () => ctx.C.cqTok === tok && cqFitAll(m, G2);
+    if (ctx.desk || !navigator.geolocation || !navigator.permissions) return void all();
+    navigator.permissions
+      .query({ name: "geolocation" })
+      .then((st) => {
+        if (st.state !== "granted") return all();
+        navigator.geolocation.getCurrentPosition(
+          (p) => {
+            if (ctx.C.cqTok !== tok || !ctx.C.map) return;
+            const { latitude: la, longitude: lo } = p.coords;
+            ctx.C.data.me = mxPoint(la, lo);
+            m.getSource("mx-me") && m.getSource("mx-me").setData(ctx.C.data.me);
+            try {
+              m.easeTo({ center: [lo, la], zoom: ctx.cqMode === "city" ? 8 : 4.5, duration: 350 });
+            } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
+          },
+          all,
+          { enableHighAccuracy: false, timeout: 4e3, maximumAge: 3e5 },
+        );
+      })
+      .catch(all);
+  }
+function cqFitAll(m, G2) {
+    const kf = ctx.C.data.cqK;
+    const vis2 = (kf && kf.features.length ? G2.sub : G2.c).filter((r) => r.n);
+    if (vis2.length) {
       let w = 180,
         e = -180,
         s = 90,
@@ -364,5 +396,5 @@ function cqFly(it) {
       }, 700);
     }
   }
-  return { cqVis, cqToggle, cqPick, cqBack, cqFly, cqLayers, cityFetch };
+  return { cqVis, cqToggle, cqPick, cqBack, cqFly, cqLayers, cityFetch, cqFit };
 }

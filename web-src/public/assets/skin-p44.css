@@ -2807,3 +2807,7 @@ body .lp-pill .lp-pb span{font-size:12px;font-weight:500}
 .mx-fdlg-b button{height:40px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--bx-blue);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .mx-flp{position:absolute;left:50%;top:calc(var(--mx-top, 0px) + 12px);transform:translateX(-50%);z-index:5;max-width:calc(100% - 32px);padding:10px 16px;border:0;border-radius:12px;background:var(--bx-canvas);color:var(--bx-t1);font:inherit;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:pointer}
 .mx-flp span{font-weight:700}
+
+/* 0.88.7: 지도 태그·앨범별 보기 아래 단추 "태그 X의 사진 N장" (앱과 같게): 이름만 140px 에서 말줄임 */
+.mx-fbt{display:inline-flex;align-items:baseline;white-space:pre;min-width:0}
+.mx-fbt b{display:inline-block;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:inherit;vertical-align:bottom}

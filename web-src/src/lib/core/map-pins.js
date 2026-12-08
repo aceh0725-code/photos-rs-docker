@@ -136,7 +136,7 @@ function drawPin(im, n, accent, dpr) {
 const EMPTY = { type: "FeatureCollection", features: [] };
 /** 핀 층을 만든다 (스타일을 새로 읽을 때마다). on 이면 보인다 */
 export function mxPinsInstall(map, on) {
-  if (!map.getSource("mx-pins")) map.addSource("mx-pins", { type: "geojson", data: EMPTY });
+  if (!map.getSource("mx-pins")) (map.addSource("mx-pins", { type: "geojson", data: EMPTY }), (last = ""));
   if (!map.getLayer("mx-pins"))
     map.addLayer({
       id: "mx-pins",
@@ -145,16 +145,25 @@ export function mxPinsInstall(map, on) {
       layout: { "icon-image": ["get", "img"], "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "n"], visibility: on ? "visible" : "none" },
     });
   else map.setLayoutProperty("mx-pins", "visibility", on ? "visible" : "none");
-  if (!on) map.getSource("mx-pins").setData(EMPTY);
+  if (!on) {
+    map.getSource("mx-pins").setData(EMPTY);
+    last = "";
+  }
 }
 
-let tok = 0;
-/** 핀을 지도에 놓는다: 먼저 아는 대표 사진(없으면 수만)으로 그리고, 받는 대로 12개씩 묶어 다시 그린다 */
+let tok = 0,
+  last = "";
+/**
+ * 핀을 지도에 놓는다 (0.88.7, 앱 0.21.19 와 같게): 대표 사진을 아는 핀만 놓고, 모르는 핀은 받은 뒤에 12개씩 묶어 놓는다.
+ * 수만 있는 빈 핀을 먼저 놓았다가 사진으로 바꾸면 반짝거려서, 핀은 다 그려진 채로 나타난다. 핀 목록이 지난번과 같으면 소스를 다시 넣지 않는다
+ */
 export async function mxPlacePins(map, pins, accent, qs) {
   const my = ++tok, dpr = Math.min(3, window.devicePixelRatio || 1);
+  pins = [...pins].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const draw = async (known) => {
     const feats = [];
     for (const p of pins) {
+      if (!known.has(p.key)) continue;
       const it = known.get(p.key);
       const name = `pin:${it ? it.id : "-"}:${p.n}`;
       if (!map.hasImage(name)) {
@@ -166,8 +175,10 @@ export async function mxPlacePins(map, pins, accent, qs) {
       feats.push({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] }, properties: { img: name, n: p.n, key: p.key, w: b.west, s: b.south, e: b.east, nn: b.north } });
     }
     if (my !== tok) return;
+    const fc = { type: "FeatureCollection", features: feats }, js = JSON.stringify(fc);
+    if (js === last) return;
     const src = map.getSource("mx-pins");
-    src && src.setData({ type: "FeatureCollection", features: feats });
+    src && (src.setData(fc), (last = js));
   };
   const known = new Map();
   for (const p of pins) if (covers.has(p.key)) known.set(p.key, covers.get(p.key));

@@ -127,7 +127,9 @@ function phRun() {
   const m = C.map, v = phOn && m && view();
   if (!v) return;
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--bx-blue").trim() || "#4b4fd9";
-  mxPlacePins(m, mxPinsOf(C.cells.filter((c) => mxInView(c[0], c[1], v)), m.getZoom(), mxSc), accent, phQ());
+  // 0.88.7 (앱과 같게): 화면보다 30% 넓게(사방 15%) 놓아, 조금 옮겨도 가장자리 핀이 새로 생기지 않게
+  const mx = (v.e - v.w) * 0.15, my = (v.n - v.s) * 0.15, v2 = { w: v.w - mx, e: v.e + mx, s: v.s - my, n: v.n + my };
+  mxPlacePins(m, mxPinsOf(C.cells.filter((c) => mxInView(c[0], c[1], v2)), m.getZoom(), mxSc), accent, phQ());
 }
 function phLayers() {
   const m = C.map;
@@ -253,10 +255,26 @@ function updApprox(v) {
     get cqMode() { return cqMode; },
     get onCells() { return phRun; },
   };
-  const { cqVis, cqToggle, cqPick, cqBack, cqFly, cqLayers, cityFetch } = useCluster(ctx);
+  const { cqVis, cqToggle, cqPick, cqBack, cqFly, cqLayers, cityFetch, cqFit } = useCluster(ctx);
   // 폰의 나라·도시 보기 (앱과 같게): 칠한 곳을 누르면 그곳을 강조하고, 아래 단추가 "그곳 사진 N장"이 된다
   function cqPickCard(it) {
     setCq((o) => (o && o.st === "ready" ? { ...o, sel: { name: it.name, n: it.n, id: it.id, kr: it.kr, yy: 0 }, view: false } : o));
+    // 0.88.7 (앱 0.21.19 와 같게): 고른 곳이 다 보이게 옮긴다. 날짜변경선을 걸친 나라(경계 상자 폭 180도 넘음)는 사진 칸 범위 ±0.5도로
+    const G2 = C.cqG, m = C.map,
+      r = G2 && m && (it.kr ? G2.sub : G2.c).find((x) => x.f.properties.id === it.id);
+    if (!r) return;
+    let [w, s, e, n] = r.bb;
+    const cl = r.cl || [];
+    if (e - w > 180 && cl.length) {
+      w = 180; e = -180; s = 90; n = -90;
+      for (const c of cl) {
+        s = Math.min(s, c[0]); n = Math.max(n, c[0]); w = Math.min(w, c[1]); e = Math.max(e, c[1]);
+      }
+      w -= 0.5; s -= 0.5; e += 0.5; n += 0.5;
+    }
+    try {
+      m.fitBounds([[w, s], [e, n]], { padding: 64, duration: 450 });
+    } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
   }
 
   const { twKey, twQ, setTimeWin, tcLoad } = useTimeWindow(ctx);
@@ -789,6 +807,7 @@ function setView(m) {
       // 나라 ↔ 도시: 고른 곳을 풀고 칠하는 층만 바꾼다
       setCq((o) => (o ? { ...o, sel: null, view: false, note: null } : o));
       cqLayers();
+      !desk && cq.st === "ready" && cqFit(C.cqTok);
       m === "city" && cq.st === "ready" && cityFetch(C.cqTok);
     }
   }
@@ -814,6 +833,9 @@ const cqSelOn = $derived(!desk && !!cq && !!cq.sel && !cq.view);
 closeOnBack(() => cqSelOn, () => setCq((o) => (o ? { ...o, sel: null } : o)));
 closeOnBack(() => !!fl, () => setView("base"));
 closeOnBack(() => fpick, () => (fpick = false));
+// 0.88.7 (앱 0.21.19 와 같게): 태그·앨범별 보기의 아래 단추·목록 제목은 "태그 X의 사진" / "앨범 X의 사진" (태그에 # 없음)
+const flKind = $derived(fl ? (fl.q.tag != null ? "태그" : "앨범") : ""),
+  flName = $derived(fl ? (fl.q.tag != null ? fl.q.tag : fl.label) : "");
 function flPick(f) {
   fpick = false;
   if (!fl) {
@@ -827,7 +849,7 @@ $effect(() => {
   if (!fp && !pg) return;
   // 고른 곳의 사진을 볼 때는 앱처럼 머리에 그곳 이름(해를 골랐으면 "· N년")
   const sel = cqViewOn && cq.sel;
-  bar.title = sel ? sel.name + (sel.yy ? ` · ${sel.yy}년` : "") : fp ? (fpC ? fpC.name + " 발자취" : "발자취") : loc ? "이곳의 사진" : "지도 범위의 사진";
+  bar.title = sel ? sel.name + (sel.yy ? ` · ${sel.yy}년` : "") : fp ? (fpC ? fpC.name + " 발자취" : "발자취") : loc ? "이곳의 사진" : fl ? `${flKind} ${flName}의 사진` : "지도 범위의 사진";
   bar.back = sel ? cqBack : fp ? (fpC ? () => (fpC = null) : closeFp) : () => (pgOpen = false);
   return () => {
     bar.title = null;
@@ -952,7 +974,7 @@ $effect(() => pillSet(mxPill));
     onclick={() => cqFly({ name: cq.sel.name, n: cq.sel.n, id: cq.sel.id, kr: !!cq.sel.kr, yy: 0 })}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span>{`${cq.sel.name} 사진 ${mxNum(cq.sel.n)}장`}</span></button>{:else if !pg && count > 0 && !(cq && cq.st !== "ready")}<button
     type="button"
     class="mx-xfab"
-    onclick={() => (pgOpen = true)}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span>{`${loc ? "이곳의 사진" : "지도 범위의 사진"} ${mxNum(count)}장`}</span></button>{/if}{/snippet}
+    onclick={() => (pgOpen = true)}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}{#if fl && !loc}<span class="mx-fbt"><span>{flKind + " "}</span><b>{flName}</b><span>의 사진 {mxNum(count)}장</span></span>{:else}<span>{`${loc ? "이곳의 사진" : "지도 범위의 사진"} ${mxNum(count)}장`}</span>{/if}</button>{/if}{/snippet}
 {#snippet mxPill()}{#if tmOn && desk}<MxTime {tz} pill={true} loadTc={tcLoad} onWin={setTimeWin} onClose={timeToggle} />{/if}{/snippet}
 <div
   {@attach attachRef(rootR)}
