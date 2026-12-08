@@ -21,6 +21,7 @@
   import MxMapCanvas from "../map/MxMapCanvas.svelte";
   import MxTime from "../map/MxTime.svelte";
   import MxFilterPick from "../map/MxFilterPick.svelte";
+  import Icon from "../ui/Icon.svelte";
   import MxCqBar from "../map/MxCqBar.svelte";
   import MxCqTabs from "../map/MxCqTabs.svelte";
   import { useCluster } from "./explorer/cluster.svelte.js";
@@ -913,8 +914,9 @@ $effect(() => pillSet(mxPill));
           type="button"
           role="menuitemradio"
           aria-checked={vmCur === k}
-          onclick={() => setView(k)}><span>{l}</span>{#if vmCur === k}{@render ico("M5 12l5 5L20 7", 20)}{/if}</button>{/each}</div>{/if}</div>{#if fpick}<MxFilterPick onPick={flPick} onClose={() => (fpick = false)} />{/if}{/snippet}
-{#snippet flPill()}{#if fl}<button type="button" class="mx-flp" onclick={() => (fpick = true)}><span>{fl.label}</span> · 바꾸기</button>{/if}{/snippet}
+          onclick={() => setView(k)}><span>{l}</span>{#if vmCur === k}{@render ico("M5 12l5 5L20 7", 20)}{/if}</button>{/each}</div>{/if}</div>{#if fpick}<MxFilterPick cur={fl} onPick={flPick} onClose={() => (fpick = false)} />{/if}{/snippet}
+{#snippet flPill()}{#if fl}<div class="mx-flp"><button type="button" class="mx-flp-n" onclick={() => (fpick = true)}>{#if fl.q.tag != null}{@render ico("M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9zM7.5 7.5h.01", 20)}{:else}<Icon k="album" size={20} />{/if}<span>{flName}</span>{@render ico("M6 9l6 6 6-6", 20)}</button><i></i><button
+      type="button" class="mx-flp-x" aria-label="태그·앨범별 보기 끄기" onclick={() => setView("base")}>{@render ico("M6 6l12 12M18 6L6 18", 22)}</button></div>{/if}{/snippet}
 {#snippet panel()}<section
   {@attach attachRef(sheetR)}
   class={"mx-panel" + (desk ? " mx-side" : " mx-sheet mx-s" + sheet)}

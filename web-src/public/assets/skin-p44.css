@@ -2792,22 +2792,44 @@ body .lp-pill .lp-pb span{font-size:12px;font-weight:500}
 .mx-mob .mx-time.mx-ts{top:auto;left:12px;right:72px;bottom:calc(148px + env(safe-area-inset-bottom));padding:8px 12px;border-radius:12px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 .mx-ts .mx-time-l{font-size:13px}.mx-ts .mx-time-box{height:64px;margin-top:6px}
 /* 0.88.5: 지도 태그·앨범별 보기 (앱과 같게): 고르기 창과 위 가운데 "#태그 · 바꾸기" 알약 */
-.mx-fdlg{width:min(360px,calc(100vw - 48px));padding:20px 8px 10px}
-.mx-fdlg>p{margin:0 16px 12px;text-align:left;font-size:20px;font-weight:600}
-.mx-fdlg-m{padding:8px 16px 16px;color:var(--bx-t2);font-size:14px}
-.mx-fdlg-l{max-height:min(420px,60vh);overflow-y:auto}
-.mx-fdlg-l h4{margin:8px 16px;font-size:13px;font-weight:500;color:var(--bx-t2)}
-.mx-fdlg-l button{display:flex;align-items:center;gap:16px;width:100%;min-height:56px;padding:8px 16px;border:0;border-radius:8px;background:none;color:var(--bx-t1);font:inherit;text-align:left;cursor:pointer}
-.mx-fdlg-l button:active{background:var(--bx-subtle)}
-.mx-fdlg-l button svg{flex:none;color:var(--bx-t2)}
-.mx-fdlg-l span{display:flex;flex-direction:column;min-width:0}
-.mx-fdlg-l b{font-size:16px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mx-fdlg-l small{font-size:14px;color:var(--bx-t2)}
-.mx-fdlg-b{display:flex;justify-content:flex-end;padding:8px 8px 0}
-.mx-fdlg-b button{height:40px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--bx-blue);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
-.mx-flp{position:absolute;left:50%;top:calc(var(--mx-top, 0px) + 12px);transform:translateX(-50%);z-index:5;max-width:calc(100% - 32px);padding:10px 16px;border:0;border-radius:12px;background:var(--bx-canvas);color:var(--bx-t1);font:inherit;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:pointer}
-.mx-flp span{font-weight:700}
 
 /* 0.88.7: 지도 태그·앨범별 보기 아래 단추 "태그 X의 사진 N장" (앱과 같게): 이름만 140px 에서 말줄임 */
 .mx-fbt{display:inline-flex;align-items:baseline;white-space:pre;min-width:0}
 .mx-fbt b{display:inline-block;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:inherit;vertical-align:bottom}
+/* 0.88.8 (앱 0.21.20 과 같게): 지도 태그·앨범 고르기는 아래 시트, 지도 위 알약은 [아이콘 이름 ▾ | ✕] */
+.mx-fsh-back{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.32);animation:rc-fade .15s backwards}
+.mx-fsh{position:fixed;left:0;right:0;bottom:0;z-index:91;display:flex;flex-direction:column;max-width:640px;margin:0 auto;border-radius:12px 12px 0 0;background:var(--bx-canvas);color:var(--bx-t1);box-shadow:0 -4px 24px rgba(0,0,0,.3);transition:height .2s}
+.mx-fsh.mx-fsh-drag{transition:none}
+.mx-fsh-grip{flex:none;display:grid;place-items:center;height:28px;touch-action:none;cursor:grab}
+.mx-fsh-grip i{width:32px;height:4px;border-radius:2px;background:var(--bx-t3)}
+.mx-fsh-in{flex:1;min-height:0;overflow-y:auto;padding:0 20px calc(24px + env(safe-area-inset-bottom))}
+.mx-fsh h3{margin:0;font-size:22px;font-weight:400}
+.mx-fsh-sub{margin:2px 0 0;font-size:13px;color:var(--bx-t2)}
+.mx-fsh-tabs{display:flex;gap:8px;margin-top:8px}
+.mx-fsh-tabs button{display:flex;align-items:center;gap:8px;height:36px;margin:6px 0;padding:0 16px;border:0;border-radius:8px;background:var(--bx-surface2);color:var(--bx-t1);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.mx-fsh-tabs button.on{background:var(--bx-tonal);color:var(--bx-tonal-on)}
+.mx-fsh-find{display:flex;align-items:center;gap:12px;height:52px;margin-top:4px;padding:0 14px;border:1px solid var(--bx-t3);border-radius:8px;color:var(--bx-t2)}
+.mx-fsh-find:focus-within{border:2px solid var(--bx-blue);padding:0 13px}
+.mx-fsh-find input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--bx-t1);font:inherit;font-size:16px}
+.mx-fsh-m{padding:32px;text-align:center;color:var(--bx-t2)}
+.mx-fsh-tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.mx-fsh-tags button{display:flex;align-items:center;min-height:36px;padding:0 12px;border:0;border-radius:8px;background:var(--bx-surface2);color:var(--bx-t1);font:inherit;font-size:14px;cursor:pointer}
+.mx-fsh-tags button.on{background:var(--bx-tonal);color:var(--bx-tonal-on);box-shadow:inset 0 0 0 1px #a25cf6}
+.mx-fsh-tags button svg{margin-right:4px}
+.mx-fsh-tags span{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-fsh-tags small{margin-left:6px;font-size:12px;color:var(--bx-t2)}
+.mx-fsh-albs{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.mx-fsh-albs button{display:flex;flex-direction:column;align-items:stretch;min-width:0;padding:0;border:0;background:none;color:var(--bx-t1);font:inherit;text-align:left;cursor:pointer}
+.mx-fsh-cv{position:relative;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;border-radius:6px;background:var(--bx-surface2);color:var(--bx-t3)}
+.mx-fsh-cv>:not(svg){position:absolute;inset:0;width:100%;height:100%}
+.mx-fsh-cv img{object-fit:cover}
+.mx-fsh-albs button.on .mx-fsh-cv{outline:2px solid #2dd4e4;outline-offset:3px;margin:5px}
+.mx-fsh-albs b{margin:6px 4px 0;font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-fsh-albs small{margin:0 4px;font-size:12px;color:var(--bx-t2)}
+.mx-flp{position:absolute;left:12px;right:12px;top:calc(var(--mx-top, 0px) + 12px);z-index:5;display:flex;align-items:center;border-radius:12px;background:var(--bx-canvas);color:var(--bx-t1);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.mx-flp-n{flex:1;display:flex;align-items:center;min-width:0;min-height:48px;padding:0 8px 0 14px;border:0;background:none;color:inherit;font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.mx-flp-n>svg:first-child{flex:none;color:#a25cf6}
+.mx-flp-n span{min-width:0;margin-left:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-flp-n>svg:last-child{flex:none;margin-left:4px;color:var(--bx-t2)}
+.mx-flp>i{flex:none;width:1px;height:24px;background:var(--bx-line2)}
+.mx-flp-x{flex:none;display:grid;place-items:center;width:48px;height:48px;border:0;background:none;color:var(--bx-t2);cursor:pointer}
