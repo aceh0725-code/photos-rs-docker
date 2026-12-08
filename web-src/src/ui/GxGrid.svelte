@@ -4,7 +4,7 @@
   import { untrack } from "svelte";
   import { Virtualizer, observeElementRect, observeElementOffset, elementScroll } from "@tanstack/virtual-core";
   import { GRID_GAP, SECTION_HEADER_H } from "../lib/core/grid.js";
-  import { layoutRows, thumbSizeFor } from "../lib/core/geometry.js";
+  import { layoutRows, thumbSizeFor, gxGeLay } from "../lib/core/geometry.js";
   import { gridColumnSteps } from "../lib/core/layout.js";
   import { gxMC } from "../lib/core/dates.js";
   import Thumb from "./Thumb.svelte";
@@ -48,7 +48,8 @@
       n = Math.max(3, Math.min(7, Math.ceil((width + GRID_GAP) / (live + GRID_GAP) - 1e-4)));
       w = n * live + (n - 1) * GRID_GAP;
     }
-    const r = layoutRows(items, { columns: n, width: w, gap: GRID_GAP, timeZone: tz, headerHeight: SECTION_HEADER_H, nobig: true, flat });
+    // 0.87.8 (앱 PhotoGrid 와 같게): 날짜 묶음 목록은 타임라인 격자 엔진의 배치(정사각 칸 + 큰 칸). 핀치 중에는 고른 칸
+    const r = (!flat && live == null && gxGeLay(items, n, w, tz, "grid")) || layoutRows(items, { columns: n, width: w, gap: GRID_GAP, timeZone: tz, headerHeight: SECTION_HEADER_H, nobig: true, flat });
     return { rows: r.rows, cellWidth: r.cellWidth, n };
   });
   let vtick = $state(0);
@@ -343,10 +344,11 @@
               data-gxid={L.item.id}
               style:position="absolute"
               style:left="{L.left}px"
+              style:top="{L.top || 0}px"
               style:width="{L.width}px"
               style:height="{L.height}px"
             >
-              <Thumb item={L.item} size={sz} compact={L.width < 56} hi={true} />{#if L.item.tag}<span class="gx-tag">{L.item.tag}</span>{/if}
+              <Thumb item={L.item} size={L.big ? 480 : sz} compact={L.width < 56} hi={true} />{#if L.item.tag}<span class="gx-tag">{L.item.tag}</span>{/if}
             </button>
           {/each}
         {/if}

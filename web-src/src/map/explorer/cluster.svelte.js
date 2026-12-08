@@ -115,6 +115,19 @@ async function cqRun(tok) {
         s = Math.min(s, r.bb[1]);
         n = Math.max(n, r.bb[3]);
       }
+      // 폰(앱과 같게): 사진이 있는 위치 칸을 모두 담게 맞춘다 (사방 1도 여유)
+      if (!ctx.desk) {
+        let a = 90, b = -90, c = 180, d = -180;
+        for (const r of G2.c) for (const x of r.cl || []) {
+          a = Math.min(a, x[0]); b = Math.max(b, x[0]); c = Math.min(c, x[1]); d = Math.max(d, x[1]);
+        }
+        if (a <= b) {
+          try {
+            m.fitBounds([[Math.max(-180, c - 1), Math.max(-80, a - 1)], [Math.min(180, d + 1), Math.min(80, b + 1)]], { padding: 80, duration: 350 });
+            return;
+          } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
+        }
+      }
       try {
         const cw = m.getContainer().clientWidth || 400;
         m.easeTo({
@@ -218,7 +231,8 @@ function cqPick(e) {
       return;
     }
     const kr = f.layer.id === "mx-cq-k-f";
-    cqFly({
+    // 폰(앱과 같게): 누르면 아래 카드에 그곳의 요약만. 사진은 카드의 "사진 보기"로
+    (ctx.onPick || cqFly)({
       name: f.properties.name,
       n: f.properties.n,
       id: f.properties.id,
@@ -271,7 +285,8 @@ function cqFly(it) {
             );
         },
       );
-    if (r && ctx.C.map) {
+    // 폰(앱과 같게): 사진은 따로 화면으로 보므로 지도는 움직이지 않는다
+    if (r && ctx.C.map && ctx.desk) {
       let bb = r.bb;
       if (!it.kr && G2) {
         let w = 180,

@@ -1,5 +1,5 @@
 import { sh } from "./shared.js";
-import { aspectOf, groupLabel, dateGrain } from "./media.js";
+import { groupLabel, dateGrain } from "./media.js";
 import { gxRc, gxT } from "./nav.js";
 import { gxBig } from "./idle.js";
 import { GRID_GAP, SECTION_HEADER_H } from "./grid.js";
@@ -111,27 +111,13 @@ export function layoutRows(i, u) {
       let j;
       const dp2 = Math.max(1, window.devicePixelRatio || 1),
         sn = (v) => Math.round(v * dp2) / dp2;
-      if (l === 3) {
-        const U = A.reduce((te, ne) => te + aspectOf(ne), 0),
-          q = (a - f * (A.length - 1)) / U,
-          qq = A.length === l ? q : Math.min(g, q);
-        j = Math.floor(qq * dp2) / dp2;
-        let $ = 0;
-        A.forEach((te, ne) => {
-          const w2 = aspectOf(te) * qq,
-            L = sn($),
-            R = sn($ + w2);
-          K.push({ item: te, index: T + ne, left: L, width: R - L, height: j }),
-            ($ += w2 + f);
+      // 0.87.8: 3열도 앱처럼 정사각 칸 (예전: 3열은 사진 비율대로 한 줄 맞추기)
+      (j = Math.floor(g * dp2) / dp2),
+        A.forEach((q, $) => {
+          const L = sn($ * (g + f)),
+            R = sn($ * (g + f) + g);
+          K.push({ item: q, index: T + $, left: L, width: R - L, height: j });
         });
-      } else {
-        (j = Math.floor(g * dp2) / dp2),
-          A.forEach((q, $) => {
-            const L = sn($ * (g + f)),
-              R = sn($ * (g + f) + g);
-            K.push({ item: q, index: T + $, left: L, width: R - L, height: j });
-          });
-      }
       k.push({
         kind: "items",
         key: `r:${P}:${T}`,

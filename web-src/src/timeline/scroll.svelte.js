@@ -102,9 +102,10 @@ export function useScroll(ctx) {
     if (!el || !pl) return null;
     const ch2 = el.clientHeight,
       est = ctx.V.getTotalSize() + ctx.gxH + 12,
-      top = ctx.gxH + 4,
-      track = Math.max(40, ch2 - top - 12),
-      th2 = Math.max(44, Math.min(track, (track * ch2) / Math.max(est, ch2)));
+      // 0.87.8 (앱 FastScroll 과 같게): 손잡이는 40x48 고정, 위 8px · 아래 32px 띄운다
+      top = ctx.gxH + 8,
+      track = Math.max(48, ch2 - top - 32),
+      th2 = 48;
     return { el, pl, ch: ch2, est, top, track, th: th2 };
   }
   $effect(() => {

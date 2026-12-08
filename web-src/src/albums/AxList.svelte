@@ -10,6 +10,7 @@
   import { watch, _init, pinchColumns } from "../lib/hooks.svelte.js";
   import AxSheet from "../albums/AxSheet.svelte";
   import GxCard from "../ui/GxCard.svelte";
+  import { notice } from "../lib/snack.js";
 let {
   top,
   data,
@@ -104,12 +105,15 @@ $effect.pre(() => {
 });
 // 0.87.3: 앱처럼 "내 앨범" 줄의 정렬(드롭다운)·새 앨범 글자 단추. 목록 보기는 앱에 없어 뺐다
 const SORTS = [["upd:desc", "최근 바뀐 순"], ["upd:asc", "오래된 순"], ["name:asc", "이름 순"], ["name:desc", "이름 거꾸로"], ["count:desc", "많은 순"], ["count:asc", "적은 순"]];
-// 0.86.1 (사용자 결정 2026-12-07): 앱과 같은 앨범 탭 위 바로가기. 휴지통은 기기 휴지통이라 PWA 에는 없다.
+// 0.86.1 (사용자 결정 2026-12-07): 앱과 같은 앨범 탭 위 바로가기.
+// 0.87.8: 앱과 같은 6칸. "이 기기의 사진"·"휴지통"은 앱에서 기기 사진·기기 휴지통이라 PWA 에서는 안내만 띄운다 (검색 화면과 같은 방식)
 const PT_SC = [
   { l: "즐겨찾기", d: "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z", go: () => sh.gxGoTab && sh.gxGoTab("fav") },
   { l: "최근 추가", d: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18z", go: () => sh.gxGoTab && sh.gxGoTab("recent") },
   { l: "폴더", d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", go: () => sh.gxGoTab && sh.gxGoTab("folder") },
+  { l: "이 기기의 사진", d: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2", go: () => notice("이 기기의 사진은 안드로이드 앱에서 볼 수 있어요") },
   { l: "공유 링크", d: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1", go: () => sh.GxFt && sh.GxFt.myLinks && sh.GxFt.myLinks() },
+  { l: "휴지통", d: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3", go: () => notice("휴지통은 안드로이드 앱에서 볼 수 있어요") },
 ];
 </script>
 

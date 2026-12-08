@@ -19,6 +19,7 @@
   import MxCqList from "../map/MxCqList.svelte";
   import MxMapCanvas from "../map/MxMapCanvas.svelte";
   import MxTime from "../map/MxTime.svelte";
+  import MxRange from "../map/MxRange.svelte";
   import MxCqBar from "../map/MxCqBar.svelte";
   import MxCqTabs from "../map/MxCqTabs.svelte";
   import { useCluster } from "./explorer/cluster.svelte.js";
@@ -192,8 +193,13 @@ function updApprox(v) {
     get sheetS() { return sheetS; },
     get onEnd() { return onEnd; },
     get setSplit() { return setSplit; },
+    get onPick() { return desk ? null : cqPickCard; },
   };
   const { cqVis, cqToggle, cqPick, cqBack, cqFly } = useCluster(ctx);
+  // 폰의 나라 보기 (앱 RegionCard): 칠한 곳을 누르면 고르기만 하고, 사진은 카드의 "사진 보기"로 연다
+  function cqPickCard(it) {
+    setCq((o) => (o && o.st === "ready" ? { ...o, sel: { name: it.name, n: it.n, id: it.id, kr: it.kr, yy: 0 }, view: false } : o));
+  }
 
   const { twKey, twQ, setTimeWin } = useTimeWindow(ctx);
 
@@ -440,10 +446,11 @@ watch(() => [cqSelId, cq && cq.st], () => {
       } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
     }
   });
-watch(() => [cqSelId, cq && cq.st], () => {
+const cqHiId = $derived(cq && cq.sel && (cq.view || !desk) ? (cq.sel.kr ? "k" : "c") + cq.sel.id : "");
+watch(() => [cqHiId, cq && cq.st], () => {
     const m = C.map;
     if (!m) return;
-    const on = cq && cq.view && cq.sel ? cq.sel : null,
+    const on = cqHiId ? cq.sel : null,
       none = ["==", ["get", "id"], ""];
     for (const [k, kr] of [
       ["hc", false],
@@ -723,12 +730,18 @@ function closeFp() {
   fpOwn && cq && setView("base");
   fpOwn = false;
 }
+// 폰(앱과 같게): 바텀시트 없이 지도만. 사진 목록은 아래 단추("지도 범위의 사진 N장")나 나라 카드의 "사진 보기"로 여는 따로 화면
+let pgOpen = $state(false);
+const pg = $derived(!desk && ((pgOpen && !cq) || fp || cqViewOn));
+const pgOn = $derived(!desk && pgOpen && !cq);
+closeOnBack(() => pgOn, () => (pgOpen = false));
+const cqCard = $derived(!desk && cq && !pg ? (cq.sel && cq.L ? cq.L[cq.sel.kr ? "k" : "c"].find((x) => x.id === cq.sel.id) || cq.sel : null) : null);
 $effect(() => {
-  if (!fp) return;
+  if (!fp && !pg) return;
   // 고른 곳의 사진을 볼 때는 앱처럼 머리에 그곳 이름(해를 골랐으면 "· N년")
   const sel = cqViewOn && cq.sel;
-  bar.title = sel ? sel.name + (sel.yy ? ` · ${sel.yy}년` : "") : fpC ? fpC.name + " 발자취" : "발자취";
-  bar.back = sel ? cqBack : fpC ? () => (fpC = null) : closeFp;
+  bar.title = sel ? sel.name + (sel.yy ? ` · ${sel.yy}년` : "") : fp ? (fpC ? fpC.name + " 발자취" : "발자취") : loc ? "이곳의 사진" : "지도 범위의 사진";
+  bar.back = sel ? cqBack : fp ? (fpC ? () => (fpC = null) : closeFp) : () => (pgOpen = false);
   return () => {
     bar.title = null;
     bar.back = null;
@@ -793,13 +806,7 @@ function nextHeat() {
   class={"mx-panel" + (desk ? " mx-side" : " mx-sheet mx-s" + sheet)}
   aria-label={cq
         ? "나의 발자취 목록"
-        : "지도 범위의 사진"}>{#if !desk}{#if tmOn}<MxTime {tz} dock={true} onWin={setTimeWin} onClose={timeToggle} />{/if}<button
-    type="button"
-    class="mx-fab mx-gps"
-    aria-label="내 위치"
-    onclick={locate}>{@render ico("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3", 22)}</button>{/if}{#if !desk}<div
-    class="mx-grab"
-    onclick={() => goSheet(sheet === 0 ? 1 : sheet === 1 ? 2 : 1)}><i></i></div>{/if}<div
+        : "지도 범위의 사진"}><div
     class={"mx-head" + (list.pending ? " mx-pend" : "")}>{#if cq}<div
       class="mx-ht"><h2>나의 발자취</h2><p>{#if cq.st === "ready"}{`가 본 나라 ${cq.nC}곳 \xB7 가 본 도시 ${cq.nK}곳`}{:else}불러오는 중…{/if}</p></div>{:else}<div
       class="mx-ht"><h2>{text(title)}</h2><p>{text(region || "\xA0")}</p></div>{/if}{#if cq}<button
@@ -816,7 +823,7 @@ function nextHeat() {
       aria-hidden="true"></i></div>{#if cq &&
       cq.st === "ready" &&
       !cq.view &&
-      !fp}<MxCqTabs {cq} onTab={(t) => setCq((o) => (o ? { ...o, tab: t } : o))} />{/if}{#if cq && cq.view && cq.sel && !fp}<MxCqBar {cq} onBack={cqBack} />{/if}<div
+      !fp}<MxCqTabs {cq} onTab={(t) => setCq((o) => (o ? { ...o, tab: t } : o))} />{/if}{#if cq && cq.view && cq.sel && !fp && desk}<MxCqBar {cq} onBack={cqBack} />{/if}<div
     {@attach attachRef(pillR)}
     class={"mx-sbp" + (sbl ? " mx-sbp-on" : "")}
     aria-hidden="true"><span
@@ -838,6 +845,20 @@ function nextHeat() {
   class="mx-status"
   role="status"><i
     class="mx-spin"></i><p>지도를 준비하는 중</p></div>{/if}{/snippet}
+{#snippet mob()}{#if tmOn}<MxRange {tz} onWin={setTimeWin} />{/if}<button
+    type="button"
+    class="mx-fab mx-gps2"
+    aria-label="내 위치"
+    onclick={locate}>{@render ico("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3", 22)}</button>{#if cq}<div
+    class="mx-rc">{#if cq.st !== "ready"}<p>사진 위치를 세는 중이에요</p>{:else if !cqCard}<b>{`${cq.L.w.all}개국 중 ${cq.L.c.length}개국`}</b><p>칠해진 곳을 누르면 그곳의 사진을 볼 수 있어요</p><div
+        class="pt-pills"><button type="button" class="pt-pill" onclick={openFp}>목록</button></div>{:else}<b>{text(cqCard.name)}</b><p>{`${mxNum(cqCard.n)}장${cqCard.cells != null ? ` · ${mxNum(cqCard.cells)}곳` : ""}`}</p><div
+        class="pt-pills"><button type="button" class="pt-pill on" onclick={() => cqFly({ name: cqCard.name, n: cqCard.n, id: cqCard.id, kr: !!cqCard.kr, yy: 0 })}>사진 보기</button>{#if !cqCard.kr}<button
+          type="button"
+          class="pt-pill"
+          onclick={() => { const it = cqCard; openFp(); fpC = { iso: it.iso || it.id, name: it.name, it }; }}>도시별</button>{/if}</div>{/if}</div>{:else if !pg && count > 0}<button
+    type="button"
+    class="mx-xfab"
+    onclick={() => (pgOpen = true)}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span>{`${loc ? "이곳의 사진" : "지도 범위의 사진"} ${mxNum(count)}장`}</span></button>{/if}{/snippet}
 {#snippet mxPill()}{#if tmOn && desk}<MxTime {tz} pill={true} onWin={setTimeWin} onClose={timeToggle} />{/if}{/snippet}
 <div
   {@attach attachRef(rootR)}
@@ -845,10 +866,10 @@ function nextHeat() {
         (desk ? " mx-desk" : " mx-mob") +
         (moving ? " mx-moving" : "") +
         (tmOn ? " mx-timeon" : "") +
-        (fp ? " mx-fpon" : "")}
+        (fp || pg ? " mx-fpon" : "")}
   style={styleStr({ "--mx-top": top + "px", "--mx-split": split * 100 + "%" })}><div
     {@attach attachRef(mapR)}
-    class="mx-map"><MxMapCanvas onReady={ready} />{@render chips()}<div
+    class="mx-map"><MxMapCanvas onReady={ready} />{@render chips()}{#if !desk}{@render mob()}{/if}<div
       class="mx-tools"><div
         class="mx-tools-r">{#if desk}<div
           class="mx-zoom"><button

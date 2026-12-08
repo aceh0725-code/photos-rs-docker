@@ -2756,3 +2756,33 @@ body .lp-pill .lp-pb span{font-size:12px;font-weight:500}
 .lg-root.lg-pt .lg-head{display:flex!important;flex-direction:column;align-items:center;gap:0;padding:40px 0 0!important}
 .lg-root.lg-pt .lg-title{margin-top:0!important}
 .lg-root.lg-pt .lg-sub{margin-top:12px!important}
+/* 0.87.8 지도(폰, 앱 MapScreen 과 같게): 바텀시트 없이 지도만. 아래 가운데 "지도 범위의 사진 N장" 단추, 그 위 오른쪽 내 위치,
+   나라 보기는 아래 카드, 시간은 칩 아래 범위 슬라이더. 사진 목록은 따로 화면(.mx-fpon) */
+.mx-root.mx-mob:not(.mx-fpon) .mx-panel{display:none}
+.mx-root .mx-pc.on{background:#e3e2f7;color:#1e1d45}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mx-root .mx-pc.on{background:#2a2950;color:#dde1ff}}
+:root[data-theme="dark"] .mx-root .mx-pc.on{background:#2a2950;color:#dde1ff}
+.mx-mob .mx-gps2{position:absolute;right:16px;bottom:calc(152px + env(safe-area-inset-bottom));z-index:5;width:40px;height:40px;border-radius:10px;background:#ecebf3;color:var(--bx-t1);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.mx-mob .mx-xfab{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:12px;height:56px;margin-bottom:calc(64px + env(safe-area-inset-bottom));padding:0 20px 0 16px;border:0;border-radius:12px;background:#e0e2ff;color:#1e1f7a;font:inherit;font-size:14px;font-weight:600;white-space:nowrap;box-shadow:0 3px 8px rgba(0,0,0,.28);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.mx-mob .mx-rc{position:absolute;left:16px;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:5;display:flex;flex-direction:column;gap:10px;padding:20px;border-radius:12px;background:var(--bx-canvas);box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.mx-mob .mx-rc b{font-size:18px;font-weight:400}
+.mx-mob .mx-rc p{margin:0;font-size:13px;color:var(--bx-t2)}
+.mx-mob .mx-rg{position:absolute;left:0;right:0;top:calc(var(--mx-top) + 44px);z-index:4;padding:4px 40px 10px;background:var(--bx-canvas);box-shadow:0 2px 4px rgba(0,0,0,.18)}
+.mx-mob .mx-rg p{margin:8px 0 4px;font-size:16px}
+.mx-rg-s{position:relative;height:44px}
+.mx-rg-s i{position:absolute;left:0;right:0;top:20px;height:4px;border-radius:2px;background:linear-gradient(90deg,#c7c5d0 var(--l),#4b4fd9 var(--l),#4b4fd9 var(--r),#c7c5d0 var(--r))}
+.mx-rg-s input{position:absolute;inset:0;width:100%;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.mx-rg-s input::-webkit-slider-runnable-track{background:none;height:44px}
+.mx-rg-s input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:4px;height:44px;border-radius:2px;background:#4b4fd9;cursor:pointer;box-shadow:0 0 0 6px var(--bx-canvas)}
+.mx-rg-s input::-moz-range-thumb{pointer-events:auto;width:4px;height:44px;border:0;border-radius:2px;background:#4b4fd9;cursor:pointer}
+.mx-rg-s input::-moz-range-track{background:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mx-mob .mx-gps2{background:#1d1c30}:root:not([data-theme="light"]) .mx-mob .mx-xfab{background:#2e3170;color:#dde1ff}}
+:root[data-theme="dark"] .mx-mob .mx-gps2{background:#1d1c30}:root[data-theme="dark"] .mx-mob .mx-xfab{background:#2e3170;color:#dde1ff}
+/* 0.87.8 타임라인 빠른 스크롤 (앱 FastScroll 과 같게): 오른쪽 끝 40x48 둥근 손잡이(위아래 화살표), 굴릴 때와 1.5초 뒤까지, 끄는 동안만 왼쪽에 날짜 */
+.gx-sb{width:40px!important;right:0!important;opacity:0;pointer-events:none!important;cursor:grab}
+.gx-sb.gx-sb-on,.gx-sb.gx-sb-drag{opacity:1!important;pointer-events:auto!important}
+.gx-sb .gx-sbbar{inset:0!important;display:flex;align-items:center;justify-content:center;border-radius:24px!important;background:#ecebf3!important;color:var(--bx-t1);box-shadow:0 1px 5px rgba(0,0,0,.3)}
+.gx-sb .gx-pill{right:48px;top:50%;margin-top:-18px;padding:8px 14px;border:0;border-radius:999px;background:#ecebf3!important;color:var(--bx-t1);font-size:14px;line-height:20px;font-weight:400;box-shadow:0 1px 5px rgba(0,0,0,.3);transform:none!important}
+.gx-sb:not(.gx-sb-drag) .gx-pill{display:none!important}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .gx-sb .gx-sbbar,:root:not([data-theme="light"]) .gx-sb .gx-pill{background:#1d1c30!important}}
+:root[data-theme="dark"] .gx-sb .gx-sbbar,:root[data-theme="dark"] .gx-sb .gx-pill{background:#1d1c30!important}

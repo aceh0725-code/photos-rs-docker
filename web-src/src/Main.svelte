@@ -389,26 +389,6 @@
 
   useJumps(ctx);
 
-  // 0.56.4 (사용자 요청): 맨 위로 버튼이 하단 메뉴에 가리지 않게. 하단 메뉴가 보이면 겹치는 만큼(+10px) 올리고, 숨으면 제자리.
-  // 위치는 transform 을 뺀 자리(offsetTop)로 잰다: 하단 메뉴가 숨어 있는 동안에도 나타났을 때의 자리를 안다.
-  let fabEl = $state(null);
-  let fabUp = $state(0);
-  const fabMeasure = () => {
-    const n = document.querySelector(".gx-nav"), pa = fabEl && fabEl.offsetParent;
-    if (!n || !pa || !matchMedia("(max-width:899.98px)").matches) return (fabUp = 0);
-    const fb = pa.getBoundingClientRect().top + fabEl.offsetTop + fabEl.offsetHeight;
-    fabUp = Math.max(0, Math.round(fb - (n.offsetTop - 10)));
-  };
-  $effect(() => {
-    bar.hide;
-    sbOn;
-    fabEl;
-    untrack(fabMeasure);
-  });
-  $effect(() => {
-    addEventListener("resize", fabMeasure);
-    return () => removeEventListener("resize", fabMeasure);
-  });
   // 0.56.1: 알약 너비를 --gx-pillw 로 알린다 (발견의 분류 칩 줄이 알약 왼쪽까지만 쓰게)
   const pillW = (el) => {
     // 0.60.3: 알약 너비가 움직이는 동안 매 프레임 문서 전체 스타일을 다시 계산하던 것을, 멈춘 뒤 한 번만 하도록 늦춘다
@@ -768,16 +748,11 @@
       onpointercancel={(e) => {
         e.pointerType === "mouse" && gxSbTe();
       }}
-      class="gx-sb {sbOn ? 'gx-sb-on' : ''}"
+      class="gx-sb {sbOn && T.length >= 60 ? 'gx-sb-on' : ''}"
       aria-hidden="true"
     >
       <div class="gx-pill">{ze}</div>
-      <i class="gx-sbbar"></i>
-    </div>
-    <div bind:this={fabEl} class="gx-fab {sbOn ? 'gx-fab-on' : ''}{bar.hide || !fabUp ? '' : ' gx-fab-up'}" style="--fab-up:{fabUp}px">
-      <button type="button" class="gx-top" aria-label="맨 위로 이동" onclick={() => (sh.gxToTop ? sh.gxToTop(f) : f?.scrollTo({ top: 0, behavior: "smooth" }))}>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-      </button>
+      <i class="gx-sbbar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9l5-5 5 5M7 15l5 5 5-5" /></svg></i>
     </div>
     {#if vk != null}
       <Viewer

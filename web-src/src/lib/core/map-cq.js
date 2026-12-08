@@ -180,10 +180,12 @@ export function mxCqLists(G2) {
     tot[r.iso] = (tot[r.iso] || 0) + 1;
     if (r.n > 0) lit[r.iso] = (lit[r.iso] || 0) + 1;
   }
+  // 한국 시·군·구는 앱처럼 시·도 이름을 앞에 붙인다 ("충남 논산시")
+  const PROV = { 11: "서울", 21: "부산", 22: "대구", 23: "인천", 24: "광주", 25: "대전", 26: "울산", 29: "세종", 31: "경기", 32: "강원", 33: "충북", 34: "충남", 35: "전북", 36: "전남", 37: "경북", 38: "경남", 39: "제주" };
   const mk = (r, kr) => ({
     key: r.f.properties.id,
     id: r.f.properties.id,
-    name: r.f.properties.n,
+    name: kr && r.iso === "KOR" && PROV[String(r.f.properties.id).slice(0, 2)] ? PROV[String(r.f.properties.id).slice(0, 2)] + " " + r.f.properties.n : r.f.properties.n,
     n: r.n,
     cells: r.cl ? r.cl.length : 0,
     t0: r.t0 || 0,

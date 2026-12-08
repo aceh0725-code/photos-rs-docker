@@ -23,7 +23,7 @@ export const MX = {
   split: 0.6,
   splitMin: 0.35,
   splitMax: 0.78,
-  sheetPeek: 156,
+  sheetPeek: 0, // 0.87.8: 폰도 앱처럼 바텀시트 없이 지도만 (사진 목록은 따로 화면)
   sheetMid: 0.55,
   ext: 160,
   spring: { k: 320, z: 1 },
