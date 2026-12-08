@@ -230,7 +230,7 @@ let albSel = $state.raw(null);
     type="button"
     class="dx-back"
     aria-label="뒤로"
-    onclick={() => history.back()}><Icon d="M15 5l-7 7 7 7" size={22} /></button>{/if}{#if sub === "fav"}<div
+    onclick={() => history.back()}><Icon d="M19 12H5M12 19l-7-7 7-7" size={22} /></button>{/if}{#if sub === "fav"}<div
     class="fv-wrap"><GxFavs inline={true} {tz} topPad={top} /></div>{:else if sub === "tag"}<GxTags {tz} {top} sel0={tagSel} />{:else if sub === "new"}<div
     class="fv-wrap">{#key "new"}<GxFavs inline={true} {tz} topPad={top} src="/api/recent?" title="최근 추가" empty="아직 추가된 사진이 없어요." />{/key}</div>{:else if sub === "list" && lst}<div
     class="fv-wrap">{#key lst.src}<GxFavs inline={true} {tz} topPad={top} src={lst.src} title={lst.title} />{/key}</div>{:else if sub === "album" && albSel != null}{#key albSel}<AxAlbum id={albSel} {tz} {toast} {top} onBack={() => history.back()} />{/key}{:else}<div

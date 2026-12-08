@@ -26,7 +26,10 @@ describe("날짜 묶기", () => {
   it("묶음 제목 표시", () => {
     expect(groupLabel("2026", "year")).toBe("2026년");
     expect(groupLabel("2026-03", "month")).toBe("2026년 3월");
-    expect(groupLabel("2026-03-05", "day")).toContain("2026년 3월 5일");
+    // 0.87.1 (앱과 같게): 날짜 줄은 "3월 5일 (목)", 올해가 아니면 앞에 연도
+    expect(groupLabel("2020-03-05", "day")).toBe("2020년 3월 5일 (목)");
+    const y = new Date().getFullYear();
+    expect(groupLabel(`${y}-03-05`, "day")).toMatch(/^3월 5일 \([일월화수목금토]\)$/);
   });
 
   it("스크롤바 월 표시: 시간대 적용, 잘못된 입력은 빈 문자열", () => {

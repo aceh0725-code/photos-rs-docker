@@ -15,9 +15,10 @@ export function install() {
   if (sh.gxLp) return;
   sh.gxLp = true;
   var HOLD = 350, SLOP = 10, CAP = 2000;
-  var TILE = "[data-gxid]", HEAD = ".gx-sec", CARD = ".ax-card[data-fxid]", SKEL = ".gx-skel", FCARD = ".fx-root .fx-card[data-fxid]";   // 0.81.0: 폴더 칸 길게 누르기 = 폴더 메뉴
+  var TILE = "[data-gxid]", HEAD = ".gx-sec", CARD = ".ax-card[data-fxid]", SKEL = ".gx-skel", FCARD = ".fx-root .fx-card[data-fxid],.fx-root .pt-ln-m[data-fxid]";   // 0.81.0: 폴더 칸 길게 누르기 = 폴더 메뉴
   var S = { ids: new Set(), on: false };
-  var pend = null, press = null, drag = null, fired = 0, firedId = -1, swallow = 0, bar = null, pill = null, sheet = null, tz = null;
+  var secDone = {};
+  var pend = null, press = null, drag = null, fired = 0, firedId = -1, swallow = 0, bar = null, pill = null, tz = null;
 
   var css = "" +
     "[data-gxid],.gx-skel,.gx-sec,.fx-card,.ax-card{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}" +
@@ -35,7 +36,6 @@ export function install() {
     /* 0.66.0: 선택 중에는 어디를 눌러도 브라우저의 길게 누르기 메뉴·글자 선택이 뜨지 않게 */
     "html.lp-mode body,html.lp-mode body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}" +
     "html.lp-mode input,html.lp-mode textarea{-webkit-user-select:text;user-select:text}" +
-    ".lp-bar .lp-sa-t{flex-shrink:0;min-height:44px;padding:0 12px;border-radius:999px;font-size:14px;font-weight:600;color:var(--bx-blue,#4b4fd9)}.lp-bar .lp-sa-t:active{background:rgba(127,127,127,.18)}.lp-bar .lp-sa-t:disabled{opacity:.4}" +
     ".lp-bar .lp-ic{flex-shrink:0;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:999px}" +
     ".gx-sec-c{cursor:pointer}" +
     /* 0.68.2: 선택 중에는 위쪽 알약과 아래 메뉴를 숨겨 선택 막대만 남긴다 */
@@ -44,13 +44,7 @@ export function install() {
     ".lp-pill .lp-pb span{font-size:11px;font-weight:600}.lp-pill .lp-pb:active{background:rgba(127,127,127,.18)}" +
     "html.lp-mode .gx-nav,html.lp-mode .gx-hpill{opacity:0!important;visibility:hidden!important;pointer-events:none!important}" +
     ".lp-bar .lp-ic:active{background:rgba(127,127,127,.18)}" +
-    ".lp-bar .lp-act:disabled{opacity:.5}" +
-    ".lp-scrim{position:fixed;inset:0;z-index:95;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}" +
-    ".lp-sheet{width:100%;max-width:560px;box-sizing:border-box;background:var(--bx-canvas,#fff);color:var(--bx-t1,#111);border-radius:18px 18px 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));font-family:inherit}" +
-    ".lp-sheet h3{margin:0 0 8px;font-size:16px}" +
-    ".lp-sheet button{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--bx-line2,#e5e5e5);background:none;color:inherit;font:inherit;font-size:15px;padding:14px 4px;cursor:pointer}" +
-    ".lp-sheet button:disabled{opacity:.5}" +
-    ".lp-sheet p{margin:0 0 6px;font-size:13px;color:var(--bx-t3,#777)}";
+    ".lp-bar .lp-act:disabled{opacity:.5}";
   var st = document.createElement("style");
   st.textContent = css;
   document.head.appendChild(st);
@@ -66,9 +60,15 @@ export function install() {
     var list = el.matches && el.matches(TILE) ? [el] : [];
     if (el.querySelectorAll) list = list.concat(Array.prototype.slice.call(el.querySelectorAll(TILE)));
     for (var i = 0; i < list.length; i++) {
-      if (pend && list[i].dataset.gxgi === pend.gi && Date.now() - pend.t < 15000) { pend = null; if (S.ids.size < CAP) S.ids.add(list[i].dataset.gxid); bar && (bar.querySelector(".lp-n").textContent = S.ids.size.toLocaleString("ko-KR") + "장 선택됨"); }
+      if (pend && list[i].dataset.gxgi === pend.gi && Date.now() - pend.t < 15000) { pend = null; if (S.ids.size < CAP) S.ids.add(list[i].dataset.gxid); bar && (bar.querySelector(".lp-n").textContent = S.ids.size.toLocaleString("ko-KR")); }
       list[i].classList.toggle("lp-on", S.ids.has(list[i].dataset.gxid));
     }
+    markHeads(el);
+  }
+  /* 0.87.1: 머리글 ○ 로 그날을 모두 고르면 ○ 를 채운다 */
+  function markHeads(el) {
+    var hs = el.matches && el.matches(HEAD) ? [el] : el.querySelectorAll ? el.querySelectorAll(HEAD) : [];
+    for (var k = 0; k < hs.length; k++) { var g = S.on && (hs[k].dataset.ids ? hs[k].dataset.ids.split(",") : secDone[hs[k].dataset.k]); hs[k].classList.toggle("gx-sec-on", !!(g && g.length && g.every(function (id) { return S.ids.has(id); }))); }
   }
   var mo = new MutationObserver(function (ms) {
     if (!S.on) return;
@@ -79,7 +79,7 @@ export function install() {
     }
   });
   /* 뒤로 가기: 선택 상태와 머리글 메뉴도 한 단계로 센다 (앱의 뒤로 가기 목록 gxLy 에 올린다) */
-  var layerSel = null, layerSheet = null;
+  var layerSel = null;
   function pushLayer(f) {
     var L = sh.gxLy;
     if (!L) return null;
@@ -105,6 +105,7 @@ export function install() {
       mo.disconnect();
       var on = document.querySelectorAll(".lp-on");
       for (var i = 0; i < on.length; i++) on[i].classList.remove("lp-on");
+      markHeads(document.body);
       return;
     }
     if (!layerSel) layerSel = pushLayer(function () { layerSel = null; clear(); });
@@ -113,9 +114,9 @@ export function install() {
       bar.className = "lp-bar";
       bar.setAttribute("role", "toolbar");
       bar.setAttribute("aria-label", "선택 도구");
-      bar.innerHTML = "<button type='button' class='lp-x' aria-label='선택 취소'><svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><path d='M18 6L6 18M6 6l12 12'/></svg></button><span class='lp-n' aria-live='polite'></span><button type='button' class='lp-sa-t lp-sa' aria-label='전체 선택'>전체선택</button>";
+      bar.innerHTML = "<span class='lp-n' aria-live='polite'></span><button type='button' class='lp-x' aria-label='선택 취소'><svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><path d='M18 6L6 18M6 6l12 12'/></svg></button><button type='button' class='lp-ic lp-sa' aria-label='전체 선택' title='전체 선택'><svg viewBox='0 0 24 24' width='22' height='22' fill='currentColor' aria-hidden='true'><path d='M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3v2zm4 8h2v-2H7v2zM3 9h2V7H3v2zm10-6h-2v2h2V3zm6 0v2h2c0-1.1-.9-2-2-2zM5 21v-2H3c0 1.1.9 2 2 2zm-2-4h2v-2H3v2zM9 3H7v2h2V3zm2 18h2v-2h-2v2zm8-8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2zm0-12h2V7h-2v2zm0 8h2v-2h-2v2zm-4 4h2v-2h-2v2zm0-16h2V3h-2v2zM7 17h10V7H7v10zm2-8h6v6H9V9z'/></svg></button>";
       pill = document.createElement('div'); pill.className = 'lp-pill'; pill.setAttribute('role', 'toolbar'); pill.setAttribute('aria-label', '선택한 사진 작업');
-      pill.innerHTML = "<button type='button' class='lp-pb lp-link' aria-label='링크 공유' title='링크 공유'><svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'/></svg><span>링크</span></button><button type='button' class='lp-pb lp-share' aria-label='공유' title='공유'><svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='18' cy='5' r='2.6'/><circle cx='6' cy='12' r='2.6'/><circle cx='18' cy='19' r='2.6'/><path d='M8.3 10.8l7.4-4.3M8.3 13.2l7.4 4.3'/></svg><span>공유</span></button><button type='button' class='lp-pb lp-more' aria-label='더보기' title='더보기'><svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round'><path d='M12 5.5h.01M12 12h.01M12 18.5h.01'/></svg><span>더보기</span></button>";
+      pill.innerHTML = "<button type='button' class='lp-pb lp-link' aria-label='링크 공유' title='링크 공유'><svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'/></svg><span>링크 공유</span></button><button type='button' class='lp-pb lp-share' aria-label='공유' title='공유'><svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='18' cy='5' r='2.6'/><circle cx='6' cy='12' r='2.6'/><circle cx='18' cy='19' r='2.6'/><path d='M8.3 10.8l7.4-4.3M8.3 13.2l7.4 4.3'/></svg><span>공유</span></button><button type='button' class='lp-pb lp-more' aria-label='더보기' title='더보기'><svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round'><path d='M12 5.5h.01M12 12h.01M12 18.5h.01'/></svg><span>더보기</span></button>";
       bar.querySelector(".lp-x").onclick = clear;
       bar.querySelector(".lp-sa").onclick = selectAll;
       pill.querySelector(".lp-link").onclick = function () { if (!S.ids.size) return; if (sh.GxFt && sh.GxFt.linkMany) sh.GxFt.linkMany(Array.from(S.ids), clear); else toast("링크 공유를 아직 불러오지 못했어요"); };
@@ -124,10 +125,10 @@ export function install() {
       document.body.appendChild(bar); document.body.appendChild(pill);
       mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-gxid"] });
     }
-    bar.querySelector(".lp-n").textContent = S.ids.size.toLocaleString("ko-KR") + "장 선택됨";
+    bar.querySelector(".lp-n").textContent = S.ids.size.toLocaleString("ko-KR");
     mark(document.body);
   }
-  function clear() { pend = null; secDone = {}; S.ids.clear(); S.on = false; closeSheet(); render(); }
+  function clear() { pend = null; secDone = {}; S.ids.clear(); S.on = false; render(); }
   function add(ids) {
     var n = 0;
     for (var i = 0; i < ids.length && S.ids.size < CAP; i++) if (!S.ids.has(ids[i])) { S.ids.add(ids[i]); n++; }
@@ -180,7 +181,6 @@ export function install() {
   sh.gxSel = { get ids() { return Array.from(S.ids); }, get on() { return S.on; }, clear: clear };
 
   /* ---- 날짜·월·해 머리글 메뉴 */
-  function closeSheet() { if (layerSheet) { var le = layerSheet; layerSheet = null; popLayer(le); } if (sheet) { sheet.remove(); sheet = null; } }
   function getTz() {
     if (tz) return Promise.resolve(tz);
     return fetch("/api/auth/session", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; })
@@ -188,10 +188,9 @@ export function install() {
   }
   function parseHead(h) {
     var t = ((h.querySelector(".gx-sec-t") || h).textContent || "").trim();
-    var m = t.match(/^(\d{4})년\s*(?:(\d{1,2})월)?\s*(?:(\d{1,2})일)?/);
+    var m = (h.dataset.k || "").match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/);   // 0.87.1: 날짜 글자에 연도가 없을 수 있어 묶음 키(data-k)로 읽는다
     if (!m) return null;
-    var c = (h.querySelector(".gx-sec-c") || {}).textContent || "";
-    return { y: +m[1], m: m[2] ? +m[2] : 0, d: m[3] ? +m[3] : 0, title: t, count: parseInt(c.replace(/[^0-9]/g, ""), 10) || 0 };
+    return { y: +m[1], m: m[2] ? +m[2] : 0, d: m[3] ? +m[3] : 0, title: t, key: h.dataset.k };
   }
   function keyOf(iso, zone) {
     var p = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(iso)), o = {};
@@ -224,29 +223,21 @@ export function install() {
     }
     return step();
   }
+  /* 0.87.1: 앱처럼 날짜 머리글을 길게 누르면 그 달·그 해 사진 모두 선택 */
   function openHead(h) {
     var hd = parseHead(h);
-    if (!hd) return;
-    var kind = hd.d ? "날짜" : hd.m ? "달" : "해";
-    closeSheet();
-    sheet = document.createElement("div");
-    sheet.className = "lp-scrim";
-    layerSheet = pushLayer(function () { layerSheet = null; closeSheet(); });
-    sheet.innerHTML = "<div class='lp-sheet' role='dialog' aria-label='머리글 메뉴'><h3></h3><p></p><button type='button' class='lp-all'></button><button type='button' class='lp-no'>닫기</button></div>";
-    sheet.querySelector("h3").textContent = hd.title;
-    sheet.querySelector("p").textContent = hd.count ? hd.count.toLocaleString("ko-KR") + "장" : "";
-    var all = sheet.querySelector(".lp-all");
-    all.textContent = "이 " + kind + " 사진 모두 선택";
-    sheet.onclick = function (e) { if (e.target === sheet) closeSheet(); };
-    sheet.querySelector(".lp-no").onclick = closeSheet;
-    all.onclick = function () {
-      all.disabled = true;
-      all.textContent = "불러오는 중…";
-      getTz().then(function (z) { return collect(hd, z, function (n) { all.textContent = "불러오는 중… " + n.toLocaleString("ko-KR") + "장"; }); })
-        .then(function (ids) { closeSheet(); if (!ids.length) { toast("선택할 사진을 찾지 못했어요"); return; } buzz(); add(ids); })
-        .catch(function (er) { console.error("lp collect", er && er.message); all.disabled = false; all.textContent = "이 " + kind + " 사진 모두 선택"; toast("사진 목록을 불러오지 못했어요. 다시 시도해 주세요"); });
-    };
-    document.body.appendChild(sheet);
+    if (!hd || h.dataset.ids || !sh.GxFt || !sh.GxFt.sheetMenu) return;
+    var ic = "M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3zm4 8h2v-2H7zM3 9h2V7H3zm10-6h-2v2h2zm6 0v2h2c0-1.1-.9-2-2-2zM5 21v-2H3c0 1.1.9 2 2 2zm-2-4h2v-2H3zM9 3H7v2h2zm2 18h2v-2h-2zm8-8h2v-2h-2zm0 8c1.1 0 2-.9 2-2h-2zm0-12h2V7h-2zm0 8h2v-2h-2zm-4 4h2v-2h-2zm0-16h2V3h-2zM7 17h10V7H7z";
+    function pick(sp) {
+      toast("사진을 불러오는 중…");
+      getTz().then(function (z) { return collect(sp, z, function (n) { toast("불러오는 중… " + n.toLocaleString("ko-KR") + "장"); }); })
+        .then(function (ids) { if (!ids.length) { toast("선택할 사진을 찾지 못했어요"); return; } buzz(); add(ids); })
+        .catch(function (er) { console.error("lp collect", er && er.message); toast("사진 목록을 불러오지 못했어요. 다시 시도해 주세요"); });
+    }
+    var rows = [];
+    if (hd.m) rows.push([hd.y + "년 " + hd.m + "월 사진 모두 선택", ic, function () { pick({ y: hd.y, m: hd.m, d: 0 }); }]);
+    rows.push([hd.y + "년 사진 모두 선택", ic, function () { pick({ y: hd.y, m: 0, d: 0 }); }]);
+    sh.GxFt.sheetMenu("", rows);
   }
 
   /* ---- 인식기 */
@@ -265,7 +256,7 @@ export function install() {
   }
   function targetOf(n) {
     if (!n || !n.closest) return null;
-    if (n.closest(".bx-root,.lp-bar,.lp-sheet,input,textarea,select,[contenteditable=true]")) return null;
+    if (n.closest(".bx-root,.lp-bar,.ft-back,input,textarea,select,[contenteditable=true]")) return null;
     return n.closest(TILE + "," + HEAD + "," + CARD + "," + FCARD + "," + SKEL);
   }
   /* ---- 끌어서 선택 */
@@ -282,8 +273,9 @@ export function install() {
   function unpick(id, t) {
     S.ids.delete(id);
     if (t) t.classList.remove("lp-on");
-    if (!S.ids.size) { S.on = false; render(); return; }   // 마지막 하나까지 취소하면 선택 모드가 끝난다
-    if (bar) bar.querySelector(".lp-n").textContent = S.ids.size.toLocaleString("ko-KR") + "장 선택됨";
+    if (!S.ids.size) { S.on = false; render(); return; }
+    markHeads(document.body);   // 마지막 하나까지 취소하면 선택 모드가 끝난다
+    if (bar) bar.querySelector(".lp-n").textContent = S.ids.size.toLocaleString("ko-KR");
   }
   function dragStart(p, mode) {
     if (p.touch === false) return;
@@ -300,7 +292,7 @@ export function install() {
     if (S.ids.size >= CAP) { toast("한 번에 최대 " + CAP.toLocaleString("ko-KR") + "장까지 선택돼요"); return; }
     S.ids.add(id);
     t.classList.add("lp-on");
-    if (!S.on || !bar) { S.on = true; render(); } else bar.querySelector(".lp-n").textContent = S.ids.size.toLocaleString("ko-KR") + "장 선택됨";
+    if (!S.on || !bar) { S.on = true; render(); } else bar.querySelector(".lp-n").textContent = S.ids.size.toLocaleString("ko-KR");
   }
   function dragEdge() {
     if (!drag) return;
@@ -345,7 +337,7 @@ export function install() {
   document.addEventListener("pointercancel", function () { cancel(); dragEnd(); }, true);
   document.addEventListener("touchstart", function (e) { if (e.touches.length > 1) cancel(); }, { capture: true, passive: true });
   document.addEventListener("click", function (e) {
-    if (swallow && Date.now() - swallow < 450 && !(e.target && e.target.closest && e.target.closest(".lp-pill,.lp-bar,.lp-sheet"))) { swallow = 0; e.stopPropagation(); e.preventDefault(); return; }   // 손가락을 뗀 직후의 click 한 번 (메뉴가 손가락 밑에 생겨도 닫히지 않게)
+    if (swallow && Date.now() - swallow < 450 && !(e.target && e.target.closest && e.target.closest(".lp-pill,.lp-bar"))) { swallow = 0; e.stopPropagation(); e.preventDefault(); return; }   // 손가락을 뗀 직후의 click 한 번 (메뉴가 손가락 밑에 생겨도 닫히지 않게)
     var nb = e.target && e.target.closest && e.target.closest("nav button, nav a");
     if (S.on && nb) { clear(); return; }
     if (!S.on) return;
@@ -362,7 +354,7 @@ export function install() {
     fire(t);
   }, true);
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { if (sheet) closeSheet(); else if (S.on) clear(); }
+    if (e.key === "Escape") { if (S.on) clear(); }
     else if ((e.key === " " || e.key === "Enter") && S.on) {
       var t = targetOf(document.activeElement);
       if (t && t.matches(TILE)) { e.preventDefault(); toggle(t.dataset.gxid); }
@@ -370,21 +362,25 @@ export function install() {
   }, true);
   window.addEventListener("pagehide", function () { S.ids.clear(); });
   /* 머리글 오른쪽의 '000장' 을 누르면 그 날짜·달·해 사진을 모두 선택한다 (선택 모드로 들어간다). 길게 눌러 여는 메뉴와 같은 collect() 를 쓴다. */
-  var secBusy = 0, secDone = {};   // 머리글 제목 → 그 숫자를 눌러 선택한 사진 id (다시 누르면 그만큼 해제)
+  var secBusy = 0;   // secDone: 머리글 묶음 키 → 그 숫자를 눌러 선택한 사진 id (다시 누르면 그만큼 해제)
   document.addEventListener("click", function (e) {
+    var dt = !S.on && e.target && e.target.closest && e.target.closest(".gx-sec-t");   // 0.87.1: 앱처럼 타임라인 날짜 글자를 누르면 날짜로 이동
+    if (dt && sh.gxDateJump && dt.closest("[data-testid=scroller]")) { e.preventDefault(); e.stopPropagation(); sh.gxDateJump(); return; }
     var c = e.target && e.target.closest && e.target.closest(".gx-sec-c");
     if (!c) return;
     var h = c.closest(HEAD); if (!h) return;
     e.preventDefault(); e.stopPropagation();
     if (secBusy) return;
     var hd = parseHead(h); if (!hd) return;
-    var got = secDone[hd.title];
+    var own = h.dataset.ids;   // 0.87.3: 앨범 안 머리글은 그 날짜 칸의 id 를 직접 가진다
+    if (own) { var ids0 = own.split(","); if (ids0.every(function (id) { return S.ids.has(id); })) { ids0.forEach(function (id) { S.ids.delete(id); }); S.on = S.ids.size > 0; buzz(); render(); } else add(ids0); return; }
+    var got = secDone[hd.key];
     if (got && got.length && got.every(function (id) { return S.ids.has(id); })) {
-      got.forEach(function (id) { S.ids.delete(id); }); delete secDone[hd.title]; S.on = S.ids.size > 0; buzz(); render(); return;
+      got.forEach(function (id) { S.ids.delete(id); }); delete secDone[hd.key]; S.on = S.ids.size > 0; buzz(); render(); return;
     }
     secBusy = 1; buzz(); toast("사진을 불러오는 중…");
     getTz().then(function (z) { return collect(hd, z, function (n) { toast("불러오는 중… " + n.toLocaleString("ko-KR") + "장"); }); })
-      .then(function (ids) { secBusy = 0; if (!ids.length) { toast("선택할 사진을 찾지 못했어요"); return; } secDone[hd.title] = ids.slice(); add(ids); })
+      .then(function (ids) { secBusy = 0; if (!ids.length) { toast("선택할 사진을 찾지 못했어요"); return; } secDone[hd.key] = ids.slice(); add(ids); })
       .catch(function (er) { secBusy = 0; console.error("lp sec", er && er.message); toast("사진 목록을 불러오지 못했어요. 다시 시도해 주세요"); });
   }, true);
   /* 처음 한 번만 길게 누르기를 알려 준다 */

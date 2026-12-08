@@ -31,6 +31,7 @@ export function layoutRows(i, u) {
         key: `h:${P}`,
         height: m,
         label: N,
+        k: P,
         title: gxT(P, p, d, N)[0],
         sub: gxT(P, p, d, N)[1],
         count: F - C,
@@ -214,7 +215,7 @@ export function gxGeLay(T, n, w, tz, sc2) {
       header: (k, g, c) => {
         const N = groupLabel(k, g),
           tt = gxT(k, g, tz, N);
-        return { label: N, title: tt[0], sub: tt[1], count: c };
+        return { label: N, k, title: tt[0], sub: tt[1], count: c };
       },
     });
   } catch (e) {

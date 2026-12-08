@@ -1,7 +1,7 @@
 <script>
   import { noted } from "../lib/core/safe.js";
   import { sh } from "../lib/core/shared.js";
-  import { pillSet } from "../lib/bar.svelte.js";
+  import { pillSet, bar } from "../lib/bar.svelte.js";
   import { untrack } from "svelte";
   import { text, styleStr, noFalse, attachRef } from "../lib/dom.js";
   import { apiFetch } from "../lib/core/net.js";
@@ -9,7 +9,7 @@
   import { MX, MX_EMPTY, mxConfig, mxVisible, mxInView, mxNum } from "../lib/core/map-core.js";
   import { mxSc, mxSetScope, mxQ, mxScope, mxSave } from "../lib/core/map-data.js";
   import { mxDark, mxPal, mxStyleOnline, mxStyleOffline } from "../lib/core/map-style.js";
-  import { mxHeatInt, mxHeatAll, mxInstall } from "../lib/core/map-heat.js";
+  import { mxHeatInt, mxHeatAll, mxInstall, mxHeatLv, setMxHeatLv, MX_HEAT_NAME } from "../lib/core/map-heat.js";
   import { mxCellsGeo } from "../lib/core/map-country.js";
   import { mxCqColsOf, mxNoop, MX_NONE } from "../lib/core/map-cq.js";
   import { mxPoint, mxPinEl } from "../lib/core/map-sheet.js";
@@ -354,8 +354,11 @@ watch(() => [], () => {
   });
 closeOnBack(() => (viewer != null), () => (() => setViewer(null))());
 closeOnBack(() => (!desk && sheet === 2), () => (() => goSheet(1))());
-closeOnBack(() => (!!cq && cq.st === "ready" && !!cq.view), () => (() => cqBack())());
-closeOnBack(() => (!!cq), () => (() => {
+// 참·거짓 값으로 묶는다: cq 객체가 바뀔 때마다 층을 다시 쌓으면 "나라 보기" 층이 사진 보기 위로 올라와 뒤로 가기가 목록 대신 나라 보기를 닫았다
+const cqOn = $derived(!!cq),
+  cqViewOn = $derived(!!cq && cq.st === "ready" && !!cq.view);
+closeOnBack(() => cqViewOn, () => (() => cqBack())());
+closeOnBack(() => cqOn, () => (() => {
     C.cqTok = (C.cqTok || 0) + 1;
     C.cqPv && (C.cqPv.on = false);
     cqVis(false);
@@ -690,11 +693,9 @@ function timeToggle() {
   cq && ((C.cqTok = (C.cqTok || 0) + 1), cqVis(false), setCq(null));
   setTmOn(true);
 }
-// 0.62.0 (사용자 요청): 지도를 보는 방법은 내 위치 위의 ⋮ 버튼에서 고른다 — 기본 보기 / 시간 슬라이더 / 나라 보기(나의 발자취).
-let vmOpen = $state.raw(false);
+// 0.87.6 (앱과 같게): 지도를 보는 방법은 머리글 아래 칩 줄에서 고른다 — 시간 · 나라 보기 · 발자취 · 히트맵 강도 (예전: 내 위치 위의 ⋮)
 const vmCur = $derived(tmOn ? "time" : cq ? "country" : "base");
 function setView(m) {
-  vmOpen = false;
   if (m === vmCur) return;
   if (m === "base") {
     tmOn && timeToggle();
@@ -706,7 +707,46 @@ function setView(m) {
     !cq && cqToggle();
   }
 }
+// 0.87.7 (앱과 같게): 발자취 칩은 따로 화면(← 발자취)으로 연다. 지도·칩을 가리고 나라 목록을 화면 가득. 닫으면 예전 보기로
+// 나라를 누르면 앱처럼 그 나라의 도시 목록(fpC)으로 들어간다
+let fp = $state(false),
+  fpC = $state.raw(null),
+  fpOwn = false;
+function openFp() {
+  fpOwn = !cq;
+  setView("country");
+  fp = true;
+}
+function closeFp() {
+  fp = false;
+  fpC = null;
+  fpOwn && cq && setView("base");
+  fpOwn = false;
+}
+$effect(() => {
+  if (!fp) return;
+  // 고른 곳의 사진을 볼 때는 앱처럼 머리에 그곳 이름(해를 골랐으면 "· N년")
+  const sel = cqViewOn && cq.sel;
+  bar.title = sel ? sel.name + (sel.yy ? ` · ${sel.yy}년` : "") : fpC ? fpC.name + " 발자취" : "발자취";
+  bar.back = sel ? cqBack : fpC ? () => (fpC = null) : closeFp;
+  return () => {
+    bar.title = null;
+    bar.back = null;
+  };
+});
+const fpOn = $derived(fp && !(cq && cq.view)),
+  fpCOn = $derived(fpOn && !!fpC);
+closeOnBack(() => fpOn, closeFp);
+closeOnBack(() => fpCOn, () => (fpC = null));
 $effect(() => pillSet(mxPill));
+let heat = $state.raw(mxHeatLv);
+function nextHeat() {
+  const v = (heat + 1) % 3;
+  setMxHeatLv(v);
+  heat = v;
+  try { localStorage.setItem("mx.heat", String(v)); } catch { /* 저장 못 해도 지도는 그대로 */ }
+  try { C.map && mxHeatAll(C.map, "heatmap-intensity", mxHeatInt()); } catch { /* 지도가 정리된 뒤면 무시 */ }
+}
 </script>
 {#snippet ico(d, s = 20)}<svg
   viewBox="0 0 24 24"
@@ -747,33 +787,13 @@ $effect(() => pillSet(mxPill));
     lib === "ready"}<div
   class="mx-msg"><p>{#if empty}GPS 정보가 있는 사진만 지도에 나와요. 다른 사진은 타임라인에서 볼 수 있어요{:else}이 범위에는 위치가 있는 사진이 없어요{/if}</p></div>{/if}{/snippet}
 
-{#snippet viewKebab()}<button
-  type="button"
-  class="mx-fab mx-vm"
-  aria-label="지도 보기 방식"
-  aria-haspopup="menu"
-  aria-expanded={vmOpen}
-  onclick={() => (vmOpen = !vmOpen)}>{@render ico("M12 5.5h.01M12 12h.01M12 18.5h.01", 26)}</button>{#if vmOpen}<div
-  class="mx-vmback"
-  aria-hidden="true"
-  onclick={() => (vmOpen = false)}></div><div
-  class="mx-vmenu"
-  role="menu">{#each [["base", "기본 보기"], ["time", "시간 슬라이더"], ["country", "나라 보기"]] as [k, t] (k)}<button
-    type="button"
-    role="menuitemradio"
-    aria-checked={vmCur === k}
-    class={vmCur === k ? "on" : ""}
-    onclick={() => setView(k)}>{t}{#if vmCur === k}{@render ico("M5 12.5l4.5 4.5L19 7.5", 18)}{/if}</button>{/each}<!-- 0.86.1: 아래 탭에서 빠진 발견은 여기서 연다 --><button
-    type="button"
-    role="menuitem"
-    class="mx-vm-dx"
-    onclick={() => ((vmOpen = false), sh.gxGoTab && sh.gxGoTab("discover"))}>발견</button></div>{/if}{/snippet}
+{#snippet chips()}<div class="mx-chips" role="toolbar" aria-label="지도 보기">{#if !cq}<button type="button" class={"mx-pc" + (tmOn ? " on" : "")} aria-pressed={tmOn} onclick={() => setView(tmOn ? "base" : "time")}>{tmOn ? "전체 기간" : "시간"}</button>{/if}<button type="button" class={"mx-pc" + (cq ? " on" : "")} aria-pressed={!!cq} onclick={() => setView(cq ? "base" : "country")}>나라 보기</button><button type="button" class="mx-pc" onclick={openFp}>발자취</button><button type="button" class="mx-pc" onclick={nextHeat}>{"히트맵 강도: " + MX_HEAT_NAME[heat]}</button></div>{/snippet}
 {#snippet panel()}<section
   {@attach attachRef(sheetR)}
   class={"mx-panel" + (desk ? " mx-side" : " mx-sheet mx-s" + sheet)}
   aria-label={cq
         ? "나의 발자취 목록"
-        : "지도 범위의 사진"}>{#if !desk}<div class="mx-vmw">{@render viewKebab()}</div>{#if tmOn}<MxTime {tz} dock={true} onWin={setTimeWin} onClose={timeToggle} />{/if}<button
+        : "지도 범위의 사진"}>{#if !desk}{#if tmOn}<MxTime {tz} dock={true} onWin={setTimeWin} onClose={timeToggle} />{/if}<button
     type="button"
     class="mx-fab mx-gps"
     aria-label="내 위치"
@@ -795,14 +815,15 @@ $effect(() => pillSet(mxPill));
       class="mx-bar"
       aria-hidden="true"></i></div>{#if cq &&
       cq.st === "ready" &&
-      !cq.view}<MxCqTabs {cq} onTab={(t) => setCq((o) => (o ? { ...o, tab: t } : o))} />{/if}{#if cq && cq.view && cq.sel}<MxCqBar {cq} onBack={cqBack} />{/if}<div
+      !cq.view &&
+      !fp}<MxCqTabs {cq} onTab={(t) => setCq((o) => (o ? { ...o, tab: t } : o))} />{/if}{#if cq && cq.view && cq.sel && !fp}<MxCqBar {cq} onBack={cqBack} />{/if}<div
     {@attach attachRef(pillR)}
     class={"mx-sbp" + (sbl ? " mx-sbp-on" : "")}
     aria-hidden="true"><span
       class="mx-sbp-t">{text(sbl || "")}</span><i></i></div><div
     {@attach attachRef(bodyR)}
     class={"mx-body" + (!desk && sheet !== 2 ? " mx-lock" : "")}
-    onscroll={onBodyScroll}>{#if cq && !cq.view}<MxCqList {cq} {tz} onGo={cqFly} cols={mxCqColsOf(cq)} />{:else}{@render grid()}{/if}{#if cq && !cq.view}{:else}{@render bodyMsg()}{/if}{#if pv &&
+    onscroll={onBodyScroll}>{#if cq && !cq.view}<MxCqList {cq} {tz} onGo={cqFly} cols={mxCqColsOf(cq)} rows={fp} fpC={fpC} onFpC={(c) => (fpC = c)} />{:else}{@render grid()}{/if}{#if cq && !cq.view}{:else}{@render bodyMsg()}{/if}{#if pv &&
         vis.length > 0 &&
         (pv.busy || vis.length >= 3e3)}<p
       class="mx-cap">{#if vis.length >= 3e3}여기까지 3,000장이에요{:else}{`${Number(vis.length).toLocaleString("ko-KR")}장 \xB7 더 불러오는 중…`}{/if}</p>{/if}{#if (!cq || cq.view) &&
@@ -823,10 +844,11 @@ $effect(() => pillSet(mxPill));
   class={"mx-root" +
         (desk ? " mx-desk" : " mx-mob") +
         (moving ? " mx-moving" : "") +
-        (tmOn ? " mx-timeon" : "")}
+        (tmOn ? " mx-timeon" : "") +
+        (fp ? " mx-fpon" : "")}
   style={styleStr({ "--mx-top": top + "px", "--mx-split": split * 100 + "%" })}><div
     {@attach attachRef(mapR)}
-    class="mx-map"><MxMapCanvas onReady={ready} /><div
+    class="mx-map"><MxMapCanvas onReady={ready} />{@render chips()}<div
       class="mx-tools"><div
         class="mx-tools-r">{#if desk}<div
           class="mx-zoom"><button
@@ -835,7 +857,7 @@ $effect(() => pillSet(mxPill));
             onclick={() => zoomBy(1)}>{@render ico("M12 5v14M5 12h14")}</button><button
             type="button"
             aria-label="축소"
-            onclick={() => zoomBy(-1)}>{@render ico("M5 12h14")}</button></div>{/if}{#if desk}<div class="mx-vmw mx-vmd">{@render viewKebab()}</div><button
+            onclick={() => zoomBy(-1)}>{@render ico("M5 12h14")}</button></div>{/if}{#if desk}<button
           type="button"
           class="mx-fab"
           aria-label="내 위치"

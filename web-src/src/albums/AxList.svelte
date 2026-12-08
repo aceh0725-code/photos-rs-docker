@@ -3,7 +3,6 @@
   import EmptyArt from "../ui/EmptyArt.svelte";
   import { sh } from "../lib/core/shared.js";
   import Icon from "../ui/Icon.svelte";
-  import { pillSet, bar } from "../lib/bar.svelte.js";
   import { untrack } from "svelte";
   import { text, styleStr, noFalse, attachRef } from "../lib/dom.js";
   import { fxPrefsLoad, fxPrefsSave, fxAutoG, fxAutoC } from "../lib/core/folders.js";
@@ -22,7 +21,6 @@ let {
   setMk,
   busy,
   create,
-  open = false,
 } = $props();
 let axs = $state.raw((() => {
       try {
@@ -66,6 +64,12 @@ const setPrefs = (p) => {
 const bodyR = { current: null };
 const pzR = { current: {} };
 const anchR = { current: null };
+// 0.87.0: 머리글 "+ > 앨범" 이 앨범 탭으로 온 뒤 새 앨범 창을 연다
+$effect(() => {
+  const f = () => setMk("");
+  sh.gxNewAlbum = f;
+  return () => { if (sh.gxNewAlbum === f) sh.gxNewAlbum = null; };
+});
 watch(() => [], () => {
     const el = bodyR.current;
     if (!el) return;
@@ -76,7 +80,6 @@ watch(() => [], () => {
   });
 const W0 = $derived(width || 360);
 const ccols = $derived(prefs.fc ? Math.max(3, prefs.fc) : fxAutoC(W0));
-const isList = $derived(prefs.view === "list");
 const cc2 = $derived(live
     ? Math.max(
         3,
@@ -89,9 +92,7 @@ const cc2 = $derived(live
 pinchColumns(bodyR, pzR, setLive, anchR, () => (live), () => (prefs));
 
 
-const gst = $derived(isList
-    ? void 0
-    : live
+const gst = $derived(live
       ? {
           gridTemplateColumns: `repeat(${cc2}, ${live.w}px)`,
           width: cc2 * live.w + (cc2 - 1) * live.gap,
@@ -101,12 +102,8 @@ const gst = $derived(isList
 $effect.pre(() => {
   pzR.current = { prefs, setPrefs, gcols: prefs.fg || fxAutoG(W0), ccols };
 });
-// 0.56.0 (사용자 요청): 앨범 목록의 위쪽 버튼(보기 방식·정렬·새 앨범)은 오른쪽 위 알약에, 업로드 왼쪽으로
-$effect(() => {
-  if (open) return;
-  const a = pillSet(axTools);
-  return () => a();
-});
+// 0.87.3: 앱처럼 "내 앨범" 줄의 정렬(드롭다운)·새 앨범 글자 단추. 목록 보기는 앱에 없어 뺐다
+const SORTS = [["upd:desc", "최근 바뀐 순"], ["upd:asc", "오래된 순"], ["name:asc", "이름 순"], ["name:desc", "이름 거꾸로"], ["count:desc", "많은 순"], ["count:asc", "적은 순"]];
 // 0.86.1 (사용자 결정 2026-12-07): 앱과 같은 앨범 탭 위 바로가기. 휴지통은 기기 휴지통이라 PWA 에는 없다.
 const PT_SC = [
   { l: "즐겨찾기", d: "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z", go: () => sh.gxGoTab && sh.gxGoTab("fav") },
@@ -118,11 +115,6 @@ const PT_SC = [
 
 
 
-{#snippet axTools()}<button
-          type="button"
-          class={"fx-ib" + (axs !== "upd:desc" ? " fx-act" : "")}
-          aria-label="보기 · 정렬"
-          onclick={() => setShS(true)}><Icon k="sort" size={20} /></button>{/snippet}
 <div
   class={"fx-root ax-root fx-flat fx-cc" + cc2}
   style={styleStr({ "--fx-top": top + "px" })}><!-- 0.56.1 (사용자 요청): "앨범" 제목줄을 없앴다. 위쪽은 알약 높이만큼만 비우고, 내리면 그 자리까지 쓴다 --><div
@@ -132,7 +124,26 @@ const PT_SC = [
       aria-label="바로가기">{#each PT_SC as s (s.l)}<button
         type="button"
         class="pt-sc-b"
-        onclick={s.go}><span class="pt-sc-i"><Icon d={s.d} size={22} /></span><span>{s.l}</span></button>{/each}</nav>{#if err &&
+        onclick={s.go}><span class="pt-sc-i"><Icon d={s.d} size={22} /></span><span>{s.l}</span></button>{/each}</nav><div
+      class="pt-myh"><b>내 앨범</b><span class="pt-myh-s"><button
+          type="button"
+          class="pt-tb"
+          aria-haspopup="menu"
+          aria-expanded={shS}
+          onclick={() => setShS(!shS)}>{(SORTS.find((x) => x[0] === axs) || [0, "정렬"])[1]}</button>{#if shS}<button
+          type="button"
+          class="pt-ddx"
+          aria-label="닫기"
+          onclick={() => setShS(false)}></button><div
+          class="pt-dd"
+          role="menu">{#each SORTS as [k, l] (k)}<button
+            type="button"
+            role="menuitem"
+            class={axs === k ? "pt-dd-on" : ""}
+            onclick={() => (setSort(k), setShS(false))}>{l}</button>{/each}</div>{/if}</span><button
+        type="button"
+        class="pt-tb"
+        onclick={() => setMk("")}>새 앨범</button></div>{#if err &&
           !data}<div
       class="fx-state"
       role="alert"><p>{#if typeof err === "function"}{@render err()}{:else}{err}{/if}</p><button
@@ -152,63 +163,9 @@ const PT_SC = [
           albums.length === 0 &&
           !err}<EmptyArt kind="album" text="아직 앨범이 없어요" />{/if}{#if !data &&
           !err}<SkelRows kind="card" n={6} />{/if}{#if albums.length > 0 || data}<div
-      class={"fx-folders" + (isList ? " fx-listv" : "")}
-      style={styleStr(gst)}><GxCard id="new" name="새 앨범" cover={null}  list={isList} label="새 앨범 만들기" onClick={() => setMk("")} lines={[]} >{#snippet icon()}<Icon k="plus" size={34} />{/snippet}</GxCard>{#each albums as a (a.id)}<GxCard id={a.id} name={a.name} cover={a.cover}  list={isList} label={`앨범 ${a.name}${a.count == null ? "" : ", " + a.count + "개"}`} onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  sh.axFrom = {
-                    id: a.id,
-                    top: r.top,
-                    left: r.left,
-                    right: r.right,
-                    bottom: r.bottom,
-                  };
-                  setSel(a.id);
-                }} lines={[
-                  {
-                    t: `${a.pinned ? "고정 \xB7 " : ""}${a.count == null ? "…" : axN(a.count) + "개"}${a.shared ? " \xB7 공유 " + a.members + "명" : ""}${a.conditions ? " \xB7 조건 " + a.conditions : ""}`,
-                  },
-                  {
-                    t:
-                      a.role !== "owner"
-                        ? `${a.owner}님의 앨범 \xB7 ${AX_ROLE[a.role]}`
-                        : null,
-                    all: 1,
-                  },
-                ]} >{#snippet icon()}<Icon k="album" size={34} />{/snippet}</GxCard>{/each}</div>{/if}<div
-      class="fx-pad"></div></div></div>{#if shS}<AxSheet title="보기 · 정렬" onClose={() => setShS(false)}  ><p
-  class="fx-lab">보기 방식</p><div
-  class="fx-seg"
-  style="--n:2"><button
-  type="button"
-  class={"fx-chip" + (!isList ? " fx-on" : "")}
-  aria-pressed={!isList}
-  onclick={() => setPrefs({ ...prefs, view: "grid" })}>격자</button><button
-  type="button"
-  class={"fx-chip" + (isList ? " fx-on" : "")}
-  aria-pressed={isList}
-  onclick={() => setPrefs({ ...prefs, view: "list" })}>목록</button></div><p
-  class="fx-lab">기준</p><div
-  class="fx-seg"
-  style="--n:3">{#each [
-          ["upd", "최근 바뀐 순"],
-          ["name", "이름"],
-          ["count", "사진 수"],
-        ] as [k, l] (k)}<button
-  type="button"
-  class={"fx-chip" + (sk === k ? " fx-on" : "")}
-  aria-pressed={sk === k}
-  onclick={() => setSort(k + ":" + (so2 || "desc"))}>{l}</button>{/each}</div><p
-  class="fx-lab">방향</p><div
-  class="fx-seg"
-  style="--n:2">{#each [
-          ["desc", "내림차순"],
-          ["asc", "오름차순"],
-        ] as [k, l] (k)}<button
-  type="button"
-  class={"fx-chip" + (so2 === k ? " fx-on" : "")}
-  aria-pressed={so2 === k}
-  onclick={() => setSort(sk + ":" + k)}>{l}</button>{/each}</div><p
-  class="fx-sub fx-quiet">내림차순은 큰 것·최근 것이 먼저, 오름차순은 작은 것·오래된 것이 먼저예요</p></AxSheet>{/if}{#if mk != null}<AxSheet title="새 앨범" form={true} onClose={() => setMk(null)}  ><input
+      class="fx-folders"
+      style={styleStr(gst)}>{#each albums as a (a.id)}<GxCard cls="ax-c" id={a.id} name={a.name} cover={a.cover} list={false} label={`앨범 ${a.name}${a.count == null ? "" : ", " + a.count + "개"}`} onClick={() => setSel(a.id)} lines={[{ t: a.count == null ? "…" : axN(a.count) + "개" }]} >{#snippet icon()}<Icon k="album" size={34} />{/snippet}</GxCard>{/each}</div>{/if}<div
+      class="fx-pad"></div></div></div>{#if mk != null}<AxSheet title="새 앨범" form={true} onClose={() => setMk(null)}  ><input
   class="ax-in"
   autofocus={true}
   value={mk}

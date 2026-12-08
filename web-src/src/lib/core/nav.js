@@ -27,16 +27,11 @@ export const gxTabs = [
   },
   {
     label: "지도",
-    d: "M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z",
+    d: "M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z M9 4v13.5 M15 6.5V20",
   },
 ];
 
 export function gxT(P, p, d, N) {
-  if (p !== "day") return [N, null];
-  const t = groupKey(new Date().toISOString(), d, p),
-    y = groupKey(new Date(Date.now() - 864e5).toISOString(), d, p);
-  if (P === t) return ["오늘", N];
-  if (P === y) return ["어제", N];
   return [N, null];
 }
 

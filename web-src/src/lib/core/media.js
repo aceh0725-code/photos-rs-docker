@@ -65,14 +65,7 @@ export function groupKey(i, u, l) {
   return l === "year" ? a : l === "month" ? `${a}-${f}` : `${a}-${f}-${d}`;
 }
 
-export const dayFormat = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: "UTC",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    weekday: "short",
-  }),
-  monthFormat = new Intl.DateTimeFormat("ko-KR", {
+export const monthFormat = new Intl.DateTimeFormat("ko-KR", {
     timeZone: "UTC",
     year: "numeric",
     month: "long",
@@ -82,7 +75,11 @@ export function groupLabel(i, u) {
   const [l = "1970", a = "01", f = "01"] = i.split("-");
   if (u === "year") return `${l}년`;
   const d = new Date(Date.UTC(Number(l), Number(a) - 1, Number(f)));
-  return (u === "month" ? monthFormat : dayFormat).format(d);
+  if (u === "month") return monthFormat.format(d);
+  // 0.87.1: 앱과 같은 "12월 28일 (월)", 다른 해는 "2025년 12월 28일 (월)"
+  const wd = "일월화수목금토"[d.getUTCDay()],
+    md = `${Number(a)}월 ${Number(f)}일 (${wd})`;
+  return l === String(new Date().getFullYear()) ? md : `${l}년 ${md}`;
 }
 
 export const ASPECT_MIN = 0.5,

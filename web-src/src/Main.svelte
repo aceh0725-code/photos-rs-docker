@@ -10,7 +10,7 @@
   import { thumbSizeFor, layoutRows, gxGeLay, gxGeOn } from "./lib/core/geometry.js";
   import { GRID_GAP, SECTION_HEADER_H, TIMELINE_REFETCH_MS, savedColumns, COLUMNS_KEY } from "./lib/core/grid.js";
   import { gridColumnSteps } from "./lib/core/layout.js";
-  import { GXV, gxVerCheck, gxApplyVer } from "./lib/core/version.js";
+  import { gxVerCheck } from "./lib/core/version.js";
   import { gxInit, gxScope, gxTabSwitch } from "./lib/core/session.js";
   import { gxIdle } from "./lib/core/idle.js";
   import { gxLy } from "./lib/core/backstack.js";
@@ -462,7 +462,7 @@
 
   // version check: on start and when the app comes back to the screen (no timer, lets the NAS disks sleep)
   $effect(() => {
-    const set = (v) => (gxVm = v);
+    const set = (v) => ((gxVm = v), (sh.gxVmOn = v));
     gxVerCheck(set);
     const f2 = () => {
       document.visibilityState === "visible" && gxVerCheck(set);
@@ -541,12 +541,13 @@
     psOpen = true;
   }
   // 지도 메뉴에서 나라를 고르면 검색 결과 목록 대신 지도를 그 나라로 옮긴다
-  function psRegion(rg) {
-    const m = gxTab === "map" ? sh.mxMap : null, bb = rg && rg.r && rg.r.bb;
-    if (!m || !bb || !m.fitBounds) return false;
-    psOpen = false;
-    setTimeout(() => { try { m.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: 40, maxZoom: 7, duration: 900 }); } catch { /* 지도가 아직 없으면 그대로 */ } }, 120);
-    return true;
+  // 0.87.5: 검색 첫 화면의 "장소" = 지도 탭 (폴더로 갈 때와 같이 검색 창은 숨겨 둔다)
+  function psMap() {
+    if (gxTab === "map") { psOpen = false; return; }
+    psTab = gxTab;
+    psAway = false;
+    psHidden = true;
+    setTimeout(() => goTab("map"), 80);
   }
   function psFolder(id) {
     psTab = gxTab;
@@ -587,6 +588,38 @@
   }
   // 앨범 탭 바로가기·지도 메뉴·위치 알림이 하위 화면(folder, fav, recent, discover)을 연다
   sh.gxGoTab = (k) => goTab(k);
+  // 0.87.0: "+ > 앨범" 은 앨범 탭으로 가서 새 앨범 창을 연다 (앨범 목록이 그려질 때까지 잠깐 기다림)
+  // 0.87.1: 앱처럼 날짜 글자를 누르면 "날짜로 이동" (사진이 있는 달 목록, 고른 달의 첫 사진 자리로)
+  function gxJump(ix) {
+    if (!ix) return f && (f.scrollTop = 0);
+    const x = q.rows.findIndex((r) => (r.kind === "items" && r.cells.some((c) => c.index >= ix)) || (r.kind === "skel" && r.base + r.n > ix));
+    if (x < 0) return;
+    const y = q.rows[x - 1]?.kind === "header" ? x - 1 : x;
+    let st = null;
+    try {
+      st = V.getMeasurements()[y].start;
+    } catch { /* 의도: 측정값이 아직 없으면 가상 목록에 맡긴다 */ }
+    st != null && f ? (f.scrollTop = Math.max(0, st - gxH)) : V.scrollToIndex(y, { align: "start" });
+  }
+  sh.gxDateJump = () => {
+    const ms = N.data?.pages?.[0]?.months;
+    if (!ms || !ms.length || !sh.GxFt?.sheetMenu) return;
+    const cal = "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z";
+    const rows = [["최신 사진부터", cal, () => gxJump(0)]];
+    let acc = 0;
+    for (const [mo, c] of ms) {
+      const at = acc;
+      rows.push([`${mo.slice(0, 4)}년 ${+mo.slice(5, 7)}월`, cal, () => gxJump(at), `${Number(c).toLocaleString("ko-KR")}장`]);
+      acc += c;
+    }
+    sh.GxFt.sheetMenu("날짜로 이동", rows, "ft-msheet");
+  };
+  sh.gxNewAlbumGo = () => {
+    goTab("album", gxTab === "album");
+    let n = 0;
+    const t = () => (sh.gxNewAlbum ? sh.gxNewAlbum() : n++ < 40 && setTimeout(t, 50));
+    t();
+  };
   function pickTab(t0, on) {
     const k = { 타임라인: "timeline", 앨범: "album", 지도: "map" }[t0.label];
     if (!k) return;
@@ -608,19 +641,17 @@
   <div bind:this={gxHd} class="gx-hprobe" aria-hidden="true"></div>
   <h1 class="sr-only">{tabLabel}</h1>
   <!-- 0.56.1: 메뉴 바깥 가림막은 알약 밖에 둔다 (알약의 backdrop-filter 때문에 안에 두면 알약 크기로만 덮여 뒤 사진이 눌렸다) -->
-  {#if gxMenu}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="gx-scrim gx-scrim-out" onclick={() => (gxMenu = false)}></div>
-  {/if}
   <header {@attach pillW} class="gx-header gx-hpill gx-pthead z-20{bar.hide && !gxMenu && !bar.q ? ' gx-hide' : ''}{bar.q ? ' gx-hp-q' : ''}{gxMenu ? ' gx-menu-open' : ''}" data-tab={gxTab}>
     <!-- 0.86.1 Pt 머리글: 왼쪽 "Pt" + 화면 이름, 오른쪽 검색 · 올리기 · 프로필 -->
     <div class="gx-ptl">
-      {#if TAB_UP[gxTab]}<button type="button" class="gx-iconbtn gx-ptback" aria-label="뒤로" onclick={() => history.back()}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-      {:else}<b class="gx-ptm" aria-hidden="true">Pt</b>{/if}<span aria-hidden="true">{headTitle}</span>
+      {#if bar.back || TAB_UP[gxTab]}<button type="button" class="gx-iconbtn gx-ptback" aria-label="뒤로" onclick={() => (bar.back ? bar.back() : history.back())}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7" /></svg></button>
+      {:else}<b class="gx-ptm" aria-hidden="true">Pt</b>{/if}<span aria-hidden={!bar.title}>{bar.title || headTitle}</span>
     </div>
     <div class="gx-actions">
       {#if bar.t}{@render bar.t()}{/if}
-      {#if gxTab === "map"}
+      {#if bar.title}
+        {#if bar.s}{@render bar.s()}{/if}
+      {:else if gxTab === "map"}
         {#if bar.s}{@render bar.s()}{/if}
         {@render searchBtn()}
       {:else}
@@ -633,32 +664,13 @@
 {@render searchBtn()}
         {/if}
       {/if}
-      <button type="button" class="gx-iconbtn gx-upb" aria-label="올리기" title="올리기" onclick={() => sh.GxFt && sh.GxFt.uploadQueue && sh.GxFt.uploadQueue()}>
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14" /></svg>
+      {#if !bar.title}<!-- 0.87.0 (앱과 같게): "+" 는 만들기 시트(앨범 · 업로드 · 업로드 요청 링크), 프로필은 바로 설정 -->
+      <button type="button" class="gx-iconbtn gx-upb" aria-label="만들기" title="만들기" onclick={() => sh.GxFt && sh.GxFt.createMenu && sh.GxFt.createMenu()}>
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       </button>
-      <button type="button" onclick={() => (gxMenu = !gxMenu)} class="gx-avatar" aria-label="프로필" aria-expanded={gxMenu} title={i.account}>
+      <button type="button" onclick={() => whenTab("settings", () => (gxSet = true))} class="gx-avatar" aria-label="프로필" title={i.account}>
         {initial}<AvImg />{#if gxVm}<i class="gx-vm" aria-label="새 버전이 있어요">!</i>{/if}
-      </button>
-      {#if gxMenu}
-        <div class="gx-menu" role="menu">
-          <div class="gx-menu-head">
-            <div class="gx-avatar gx-avatar-lg">{initial}<AvImg /></div>
-            <div class="gx-col">
-              <div class="gx-menu-name">{i.account}</div>
-              <div class="gx-menu-ver">
-                {"버전 " + GXV}{#if gxVm}<button type="button" class="gx-vm-b" onclick={gxApplyVer}>새 버전 적용</button>{/if}
-              </div>
-            </div>
-          </div>
-          <button type="button" role="menuitem" class="gx-menu-item" onclick={() => ((gxMenu = false), whenTab("settings", () => (gxSet = true)))}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
-              ><path
-                d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
-              /></svg
-            >설정
-          </button>
-        </div>
-      {/if}
+      </button>{/if}
     </div>
   </header>
   <div class="relative min-h-0 flex-1">
@@ -670,12 +682,12 @@
           {#if he}
             <div style:position="absolute" style:top="0" style:left="0" style:width="100%" style:height="{J.size}px" style:transform="translateY({J.start - gxH}px)">
               {#if he.kind === "header"}
-                <div class="gx-sec">
+                <div class="gx-sec" data-k={he.k}>
                   <div class="gx-sec-l">
                     <h2 class="gx-sec-t">{he.title || he.label}</h2>
                     {#if he.sub}<span class="gx-sec-s">{he.sub}</span>{/if}
                   </div>
-                  <span class="gx-sec-c">{`${he.count}장`}</span>
+                  <button type="button" class="gx-sec-c" aria-label="이 날짜 사진 모두 선택"></button>
                 </div>
               {:else if he.kind === "skel"}
                 {#each { length: he.n } as _, k2}
@@ -813,7 +825,7 @@
     {/if}
     <AxHost toast={gxSoon} />
     {#if psOpen}
-      <GxSearch tz={i.timezone} hidden={psHidden} onClose={() => (psOpen = false)} onFolder={psFolder} onRegion={psRegion} />
+      <GxSearch tz={i.timezone} hidden={psHidden} onClose={() => (psOpen = false)} onFolder={psFolder} onMap={psMap} scope={gxSc} />
     {/if}
     {#if T.length === 0}
       {#if N.isPending || A}

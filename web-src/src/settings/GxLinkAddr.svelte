@@ -55,7 +55,6 @@
   }
 </script>
 
-<div class="gs-sec"><span>공유 링크 주소</span></div>
 <div class="gs-rows">
   <div class="gs-row gs-col">
     <div class="gx-col">

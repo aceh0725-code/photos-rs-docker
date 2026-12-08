@@ -13,6 +13,7 @@ let {
   label,
   onClick,
   onPointerDown,
+  cls = "",
 } = $props();
 const C_gxIp = gxIp;
 </script>
@@ -20,7 +21,7 @@ const C_gxIp = gxIp;
 
 <button
   type="button"
-  class={"fx-card" + (list ? " fx-row" : "")}
+  class={"fx-card" + (list ? " fx-row" : "") + (cls ? " " + cls : "")}
   data-fxid={id}
   onclick={onClick}
   onpointerdown={onPointerDown}

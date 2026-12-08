@@ -9,12 +9,11 @@
   import { text, styleStr, noFalse, fnOrNull, attachRef } from "../lib/dom.js";
   import { apiFetch } from "../lib/core/net.js";
   import { gxScrubIndex, gxScrubMonth } from "../lib/core/scrub.js";
-  import { fxMem, FX_PREFS, fxPrefsLoad, fxPrefsSave, fxBytes, fxN, fxDate, fxCount, fxReg, FX_FSORT, FX_SORT, FX_KIND, FX_ICON, fxPlace, fxKey, fxAutoG, fxAutoC, fxUrl, fxMake, fxPut, fxRestore, fxStatIds, fxFetchStats } from "../lib/core/folders.js";
+  import { fxMem, fxPrefsLoad, fxPrefsSave, fxBytes, fxN, fxDate, fxCount, fxReg, FX_FSORT, FX_SORT, FX_KIND, FX_ICON, fxPlace, fxKey, fxAutoG, fxAutoC, fxUrl, fxMake, fxPut, fxRestore, fxStatIds, fxFetchStats } from "../lib/core/folders.js";
   import { closeOnBack, watch, _init, fxUseBack, pinchColumns } from "../lib/hooks.svelte.js";
   import GxIp from "../ui/Thumb.svelte";
   import jp from "../viewer/Viewer.svelte";
   import GxScrub from "../ui/GxScrub.svelte";
-  import GxCard from "../ui/GxCard.svelte";
 let { tz, toast, top, scope, acct } = $props();
 fxRestore(acct);
 if (fxMem.stackScope !== void 0 && fxMem.stackScope !== (scope || "all")) {
@@ -362,7 +361,6 @@ const cellPx = $derived(live0 && live0.k === "f"
       ? live0.w
       : Math.floor((W0 - (cols - 1) * 2) / cols));
 const gridSt = (k) => {
-    if (prefs.view === "list") return void 0;
     if (live0 && live0.k === k) {
       const n = k === "f" ? cols : cc2;
       return {
@@ -492,6 +490,15 @@ $effect(() => {
 });
 let pathOpen = $state(false);
 $effect(() => { cur; pathOpen = false; });
+// 0.87.4 (앱과 같게): 위 막대는 "← 폴더" / "← 폴더 이름". 폴더 안의 검색은 막대 아래 입력창(현재 폴더 · 하위 포함 · 전체)
+let srch = $state(false);
+const curName = $derived(cur == null ? "폴더" : (crumbs.length && crumbs[crumbs.length - 1].id === cur ? crumbs[crumbs.length - 1].name : fxMem.names.get(cur)) || "폴더");
+$effect(() => {
+  bar.title = curName;
+  return () => { bar.title = null; };
+});
+$effect(() => { cur; srch = false; setQ(""); });
+closeOnBack(() => srch, () => { srch = false; setQ(""); });
 </script>
 {#snippet ico(k, s = 20)}<svg
   viewBox="0 0 24 24"
@@ -504,49 +511,23 @@ $effect(() => { cur; pathOpen = false; });
   stroke-linejoin="round"
   aria-hidden="true"><path
     d={noFalse(FX_ICON[k])}></path></svg>{/snippet}
-{#snippet folderTile(f0)}{@const st = statOf(f0.id)}{@const wait = !st}{@const f = st ? { ...f0, ...st } : f0}{@const direct = wait ? 0 : f.direct.files}{@const tot = wait ? 0 : f.total.files}{@const same = direct === tot}{@const extra = [
-      fxBytes(f.total && f.total.size),
-      prefs.fsort === "mtime" && f.modified_at
-        ? fxDate(f.modified_at, tz)
-        : null,
-      f.complete ? null : "확인 중",
-    ]
-      .filter(Boolean)
-      .join(" \xB7 ")}{#key f.id}<GxCard id={f.id} name={f.name} cover={!wait && f.cover ? f.cover : null} list={prefs.view === "list"} label={wait
-        ? `폴더 ${f.name}`
-        : `폴더 ${f.name}, 하위 포함 ${tot}개`} onClick={() => enter(f.id, f.name)} onPointerDown={() => prefetch(f.id)} lines={wait
-        ? [{ t: "개수 확인 중…", all: 1 }]
-        : [
-            {
-              t: [f.child_folders ? `폴더 ${f.child_folders}` : null, f.direct && f.direct.files ? fxCount(f.direct) : null].filter(Boolean).join(" • ") || "미디어 없음",
-            },
-            {
-              t: !same ? `하위 포함 ${fxN(tot)}개` : null,
-              all: 1,
-            },
-            { t: extra, all: 1 },
-          ]}>{#snippet icon()}{@render ico("folder", 34)}{/snippet}</GxCard>{/key}{/snippet}
-{#snippet fileCell(it, ix, items)}{#if prefs.view === "list"}{#key it.id}<button
+{#snippet folderTile(f0)}{#key f0.id}<div class="pt-ln"><button
   type="button"
-  class="fx-fr"
-  data-gxid={it.id}
-  onclick={(e) => openViewer(items, ix, e)}
-  aria-label={it.name}><span
-    class="fx-th"><GxIp item={it} size={160} compact={true} /></span><span
-    class="fx-meta"><b
-      class="fx-name">{it.name}</b><span
-      class="fx-sub">{[
-                it.type === "video" ? "동영상" : "사진",
-                fxBytes(it.size),
-                it.captured
-                  ? fxDate(it.taken_at, tz) + " 촬영"
-                  : "촬영 시각 없음",
-              ].join(" \xB7 ")}</span></span></button>{/key}{:else}{#key it.id}<button
+  class="pt-ln-m"
+  data-fxid={f0.id}
+  aria-label={`폴더 ${f0.name}`}
+  onclick={() => enter(f0.id, f0.name)}
+  onpointerdown={() => prefetch(f0.id)}>{@render ico("folder", 24)}<b class="fx-name">{f0.name}</b></button>{#if cur == null}<button
+  type="button"
+  class="pt-ln-k"
+  aria-label="폴더 작업"
+  onclick={() => sh.GxFt && sh.GxFt.folderMenu(f0.id, f0.name)}>{@render ico("more", 22)}</button>{/if}</div>{/key}{/snippet}
+{#snippet fileCell(it, ix, items)}{#key it.id}<button
   type="button"
   class="fx-cell"
   data-gxid={it.id}
   onclick={(e) => openViewer(items, ix, e)}
-  aria-label={`${it.type === "video" ? "동영상" : "사진"} ${it.name}`}><GxIp item={it} size={tsz} compact={cellPx < 56} /></button>{/key}{/if}{/snippet}
+  aria-label={`${it.type === "video" ? "동영상" : "사진"} ${it.name}`}><GxIp item={it} size={tsz} compact={cellPx < 56} /></button>{/key}{/snippet}
 {#snippet chip(on, label, fn2)}<button
   type="button"
   class={"fx-chip" + (on ? " fx-on" : "")}
@@ -611,55 +592,23 @@ $effect(() => { cur; pathOpen = false; });
               x.folders.some((y) => !isHidden(y.id)) ||
               (statOf(x.id) && statOf(x.id).direct.files),
           )
-        : !list.length && !d.items.length}{@const fv = prefs.view === "list" ? " fx-listv" : ""}{#if !d.complete}<p
+        : !list.length && !d.items.length}{#if !d.complete}<p
   class="fx-msg fx-note"
   role="status">폴더 권한을 확인하는 중이에요. 곧 목록이 채워져요</p>{/if}{#if cur == null &&
         showFolders}{#each secs as sec}{@const es = statOf(sec.id)}{@const own = es && es.direct.files > 0}{@const kids = sec.folders.filter((x) => !isHidden(x.id))}{#key sec.id}<section
   class="fx-sec">{#if secs.length > 1 || sec.kind}<h3
-    class="fx-h fx-hp"><span class={"fx-hp-i fx-hp-" + (sec.place || sec.kind)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={fxPlace(sec).icon} /></svg></span><span class="fx-hp-t"><span>{sec.label}</span><small>{fxPlace(sec).sub}</small></span></h3>{/if}{#if kids.length || own}<div
-    class={"fx-folders" + fv}
-    style={styleStr(gridSt("c"))}>{@render tiles(sec.folders)}{#if own}{#key "own"}<button
+    class="pt-sect"><span>{sec.label}</span><small>{fxPlace(sec).sub}</small></h3>{/if}{#if kids.length || own}<div
+    class="pt-lns">{@render tiles(sec.folders)}{#if own}{#key "own"}<div class="pt-ln"><button
       type="button"
-      class={"fx-card" + (prefs.view === "list" ? " fx-row" : "")}
-      onclick={() => enter(sec.id)}><span
-        class="fx-cov"><span
-          class="fx-ficon">{@render ico("folder", 34)}</span></span><span
-        class="fx-meta"><b
-          class="fx-name">이 위치의 사진·동영상</b><span
-          class="fx-sub">{fxCount(es.direct)}</span></span></button>{/key}{/if}</div>{/if}{#if !kids.length &&
+      class="pt-ln-m"
+      onclick={() => enter(sec.id)}>{@render ico("folder", 24)}<b class="fx-name">이 위치의 사진·동영상</b><small>{fxCount(es.direct)}</small></button></div>{/key}{/if}</div>{/if}{#if !kids.length &&
               !own &&
               d.complete &&
               sec.folders.every((x) => statOf(x.id) || isHidden(x.id))}<p
-    class="fx-msg fx-quiet">볼 수 있는 폴더가 없어요</p>{/if}</section>{/key}{/each}{/if}{#if cur != null}{#key "sepf"}<div
-  class="fx-seph fx-seph2 fx-seph-path"><nav
-    class="fx-crumbs"
-    aria-label="폴더 경로" {@attach attachRef((el) => { if (el) el.scrollLeft = el.scrollWidth; })}>{#if !(crumbs[0] && crumbs[0].entry)}<button
-      type="button"
-      class="fx-cr"
-      onclick={goRoot}>폴더</button>{/if}{#each crumbs as c, i}{#if i > 0 || !c.entry}{#key "s" + c.id}<span
-      aria-hidden="true"
-      class="fx-sep">›</span>{/key}{/if}{#key "c" + c.id}<button
-      type="button"
-      class={"fx-cr" + (i === crumbs.length - 1 ? " fx-cur" : "")}
-      aria-current={i === crumbs.length - 1 ? "page" : void 0}
-      onclick={() => {
-                    if (i === crumbs.length - 1) return;
-                    if (c.entry) goRoot();
-                    else goCrumb(c.id);
-                  }}>{c.name}</button>{/key}{/each}</nav><button
-    type="button"
-    class="fx-ib fx-info"
-    aria-label="폴더 정보"
-    onclick={() => setSheet("info")}>{@render ico("info", 20)}</button></div>{/key}{/if}{#if cur != null &&
+    class="fx-msg fx-quiet">볼 수 있는 폴더가 없어요</p>{/if}</section>{/key}{/each}{/if}{#if cur != null &&
         showFolders &&
         list.length > 0}<div
-  class={"fx-folders" + fv}
-  style={styleStr(gridSt("c"))}>{@render tiles(list)}</div>{/if}{#if cur != null &&
-        d.canRead &&
-        showFolders &&
-        list.length > 0}{#key "seph"}<div
-  class={"fx-seph fx-seph2" + (list.length > 0 && showFolders ? " fx-seph-on" : "")}>{#if cs && showFiles}<span
-    class="fx-sephn">{#if cs.direct.files}{fxCount(cs.direct) + (cs.direct.size ? " \xB7 " + fxBytes(cs.direct.size) : "")}{/if}</span>{/if}</div>{/key}{/if}{#if showFiles &&
+  class="pt-lns">{@render tiles(list)}</div>{/if}{#if showFiles &&
         cur != null &&
         d.canRead &&
         d.complete &&
@@ -671,7 +620,7 @@ $effect(() => { cur; pathOpen = false; });
     aria-hidden="true"></i><p>{#if prefs.kind !== "all"}조건에 맞는 사진·동영상이 없어요{:else}이 폴더에는 사진·동영상이 없어요{/if}</p></div>{/key}{/if}{#if showFiles &&
         cur != null &&
         d.items.length > 0}<div
-  class={prefs.view === "list" ? "fx-files fx-listv" : "fx-files fx-gridv"}
+  class="fx-files fx-gridv"
   style={styleStr(gridSt("f"))}>{#each d.items as it, ix}{@render fileCell(it, ix, d.items)}{/each}</div>{/if}{#if showFiles &&
         d.next}<div {@attach attachRef(sentR)}
   class="fx-more"
@@ -694,30 +643,26 @@ $effect(() => { cur; pathOpen = false; });
       class="fx-ib"
       aria-label="닫기"
       onclick={() => setSheet(null)}>{@render ico("x", 20)}</button></div><p
-    class="fx-lab">보기 방식</p><div
-    class="fx-seg"
-    style="--n:2">{@render chip(prefs.view === "grid", "격자", () => setPrefs({ ...prefs, view: "grid" }))}{@render chip(prefs.view === "list", "목록", () => setPrefs({ ...prefs, view: "list" }))}</div><p
     class="fx-lab">종류</p><div
     class="fx-seg"
     style="--n:4">{@render chip(prefs.kind === "all", "전체", () =>
               setPrefs({ ...prefs, kind: "all" }))}{#each FX_KIND.slice(1) as [k, l]}{@render chip(prefs.kind === k, l, () => setPrefs({ ...prefs, kind: k }))}{/each}</div><p
     class="fx-lab">폴더 정렬</p><div
     class="fx-seg fx-g3">{#each FX_FSORT as [k, l]}{@render chip(prefs.fsort === k, l, () =>
-                setPrefs({ ...prefs, fsort: k }))}{/each}</div><div
+                setPrefs({ ...prefs, fsort: k }))}{/each}</div><p
+    class="fx-lab">폴더 순서</p><div
     class="fx-seg"
     style="--n:2">{@render chip(prefs.forder === "asc", "오름차순", () =>
               setPrefs({ ...prefs, forder: "asc" }))}{@render chip(prefs.forder === "desc", "내림차순", () =>
               setPrefs({ ...prefs, forder: "desc" }))}</div><p
     class="fx-lab">파일 정렬</p><div
-    class="fx-seg fx-g3">{#each FX_SORT as [k, l]}{@render chip(prefs.sort === k, l, () => setPrefs({ ...prefs, sort: k }))}{/each}</div><div
+    class="fx-seg fx-g3">{#each FX_SORT as [k, l]}{@render chip(prefs.sort === k, l, () => setPrefs({ ...prefs, sort: k }))}{/each}</div><p
+    class="fx-lab">파일 순서</p><div
     class="fx-seg"
     style="--n:2">{@render chip(prefs.order === "asc", "오름차순", () =>
               setPrefs({ ...prefs, order: "asc" }))}{@render chip(prefs.order === "desc", "내림차순", () =>
               setPrefs({ ...prefs, order: "desc" }))}</div>{#if prefs.sort === "taken"}<p
-    class="fx-sub fx-quiet">촬영 시각이 없는 파일은 항상 맨 뒤에 나와요</p>{/if}<button
-    type="button"
-    class="fx-btn"
-    onclick={() => setPrefs({ ...FX_PREFS, view: prefs.view })}>초기화</button></div>{:else if sheet === "info" && d && d.folder}{@const f = {
+    class="fx-sub fx-quiet">촬영 시각이 없는 파일은 항상 맨 뒤에 나와요</p>{/if}</div>{:else if sheet === "info" && d && d.folder}{@const f = {
               ...d.folder,
               ...(statOf(d.folder.id) || {
                 direct: { photos: 0, videos: 0, files: 0, size: 0 },
@@ -743,21 +688,28 @@ $effect(() => { cur; pathOpen = false; });
                       }).format(new Date(d.statsAt))}{:else}알 수 없음{/if}</dd></dl><p
     class="fx-sub fx-quiet">폴더 수정 시각은 폴더 자체가 바뀐 시각이고, 사진의 촬영 시각과는 달라요. 통계는 볼 수 있는 폴더의 사진·동영상만 세고 잠시 저장해 둔 값이에요.</p></div>{/if}{/snippet}
 
-{#snippet fxTools()}<button
+{#snippet fxTools()}{#if cur != null && !srch}<button
           type="button"
-          class={"fx-ib" + (filtered || prefs.fsort !== "name" || prefs.sort !== "name" ? " fx-act" : "")}
-          aria-label={filtered || prefs.fsort !== "name" || prefs.sort !== "name" ? "정렬 및 필터 (바꾼 상태)" : "정렬 및 필터"}
-          onclick={() => setSheet(sheet === "sort" ? null : "sort")}>{@render ico("sort", 20)}</button>{/snippet}
+          class="gx-iconbtn"
+          aria-label="폴더에서 검색"
+          title="폴더에서 검색"
+          onclick={() => { setQs("subtree"); srch = true; }}>{@render ico("search", 22)}</button><button
+          type="button"
+          class={"gx-iconbtn" + (filtered ? " fx-act" : "")}
+          aria-label="보기 · 정렬"
+          title="보기 · 정렬"
+          onclick={() => setSheet(sheet === "sort" ? null : "sort")}>{@render ico("tune", 22)}</button><button
+          type="button"
+          class="gx-iconbtn"
+          aria-label="폴더 작업"
+          title="폴더 작업"
+          onclick={() => sh.GxFt && sh.GxFt.folderMenu(cur, curName, () => setSheet("info"))}>{@render ico("more", 22)}</button>{/if}{/snippet}
 <div
   {@attach attachRef(rootR)}
   class={"fx-root fx-flat fx-cc" + cc2 + (!qOn ? " fx-hascr" : "") + (bar.hide ? " fx-bh" : "")}
   style={styleStr({ "--fx-top": top + "px" })}><header
     class={"fx-head" + (busy || !d ? " fx-pend" : "")}><div
-      class="fx-bar">{#if cur != null && !qOn}<button
-        type="button"
-        class="fx-ib"
-        aria-label="상위 폴더"
-        onclick={goUp}>{@render ico("up", 22)}</button>{/if}</div><i
+      class="fx-bar"></div><i
       class="mx-bar"
       aria-hidden="true"></i></header><div
     {@attach attachRef(bodyR)}
@@ -765,7 +717,13 @@ $effect(() => { cur; pathOpen = false; });
     data-fx-body="1"
     onscroll={() => {
           if (!qOn) saveScroll();
-        }}>{@render body()}<div
+        }}>{#if srch}<label class="pt-q">{@render ico("search", 20)}<input
+        type="text"
+        enterkeyhint="search"
+        placeholder="폴더·파일 이름 검색"
+        {@attach (el) => el.focus()}
+        value={q}
+        oninput={(e) => setQ(e.currentTarget.value)} />{#if q}<button type="button" aria-label="지우기" onclick={() => setQ("")}>{@render ico("x", 18)}</button>{/if}</label>{/if}{@render body()}<div
       class="fx-pad"></div></div><GxScrub scRef={bodyR} {labelAt} />{#if sheet}<div
     class="fx-scrim"
     onclick={() => setSheet(null)}></div>{/if}{@render sheetEl()}{#if viewer && viewer.items[viewer.index]}<C_jp items={viewer.items} index={viewer.index} timeZone={tz} onIndexChange={(i) => setViewer((v) => (v ? { ...v, index: i } : v))} onClose={() => setViewer(null)} />{/if}</div>

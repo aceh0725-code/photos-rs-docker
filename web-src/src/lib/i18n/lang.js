@@ -28,7 +28,8 @@ export function install() {
 export const needsDict = () => IDX != null;
 /** 사전과 번역기를 받아 켠다. 받기에 실패해도 화면은 띄운다(예전처럼 한국어로 남는다). */
 export function loadDict() {
-  return Promise.all([import("../../../data/i18n-dict.json"), import("./translate.js")])
-    .then(([d, t]) => t.run(d.default, lang, IDX))
+  // 0.87.2: 앱 전용 문구 사전(i18n-gallery.json, 앱 저장소 assets 에서 복사)도 함께 쓴다 (앱과 같은 번역)
+  return Promise.all([import("../../../data/i18n-dict.json"), import("./translate.js"), import("../../../data/i18n-gallery.json")])
+    .then(([d, t, g]) => t.run(d.default, lang, IDX, g.default))
     .catch((e) => setTimeout(() => { throw e; }));
 }

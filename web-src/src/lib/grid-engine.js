@@ -338,7 +338,7 @@ export function install() {
   function toRows(snap) {
     var rows = [], lastLabel = null;
     snap.bands.forEach(function (b) {
-      if (b.kind === "header") { lastLabel = b.header.label; rows.push({ kind: "header", key: b.key, height: b.height, label: b.header.label, title: b.header.title, sub: b.header.sub, count: b.header.count }); return; }
+      if (b.kind === "header") { lastLabel = b.header.label; rows.push({ kind: "header", key: b.key, height: b.height, label: b.header.label, k: b.header.k, title: b.header.title, sub: b.header.sub, count: b.header.count }); return; }
       rows.push({ kind: "items", key: "r:" + b.key, height: b.height, label: lastLabel, ge: 1,
         cells: b.cells.map(function (c) { return { item: c.item, index: c.index, left: c.rect.x, width: c.rect.width, top: c.rect.y - b.y, height: c.rect.height, big: c.rowSpan * c.columnSpan > 1 ? c.rowSpan * c.columnSpan : 0, size: c.blockSize }; }) });
     });
@@ -619,10 +619,10 @@ export function install() {
       var t;
       var d = document.createElement("div"), hd = h.header || {};
       d.className = "ge-h";
-      d.innerHTML = '<div class="gx-sec"><div class="gx-sec-l"><h2 class="gx-sec-t"></h2>' + (hd.sub ? '<span class="gx-sec-s"></span>' : "") + '</div><span class="gx-sec-c"></span></div>';
+      d.innerHTML = '<div class="gx-sec"><div class="gx-sec-l"><h2 class="gx-sec-t"></h2>' + (hd.sub ? '<span class="gx-sec-s"></span>' : "") + '</div><button type="button" class="gx-sec-c" aria-label="이 날짜 사진 모두 선택"></button></div>';
       d.querySelector(".gx-sec-t").textContent = hd.title || hd.label || "";
       if (hd.sub) d.querySelector(".gx-sec-s").textContent = hd.sub;
-      d.querySelector(".gx-sec-c").textContent = (hd.count || 0) + "장";
+      d.firstChild.dataset.k = hd.k || "";
       parent.appendChild(d); t = { el: d };
       return t;
     }

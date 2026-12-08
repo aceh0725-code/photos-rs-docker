@@ -5,8 +5,8 @@
   import MxMini from "../map/MxMini.svelte";
   import RegionName from "../ui/RegionName.svelte";
   import { axApi } from "../lib/core/albums.js";
-  import { BX_TSRC, dateTimeText, bxBps, bxChan, bxCodec, bxDevSrc, bxDur, bxFps, bxPhone, bxSize, bxShutter } from "../lib/core/info.js";
-  import { gxAb } from "../lib/core/media.js";
+  import { BXI, BX_TSRC, dateTimeText, bxBps, bxChan, bxCodec, bxDevSrc, bxFps, bxPhone, bxShutter } from "../lib/core/info.js";
+  import { gxAb, groupKey, groupLabel } from "../lib/core/media.js";
 
   let { it, cur2, nbw, l, info, tick, sheet, tall, mapOn, rawOpen, ic, shRef, sbRef, onClose, onRaw, refresh, say } = $props();
 
@@ -19,12 +19,47 @@
   const la = $derived(I.lat != null ? I.lat : V0.latitude);
   const lo2 = $derived(I.lon != null ? I.lon : V0.longitude);
   const ext = $derived((I.filename || "").split(".").pop().toUpperCase());
-  const sz = $derived(bxSize(I.size)[0]);
-  const mp2 = $derived(I.width && I.height ? ((I.width * I.height) / 1e6).toFixed(1) : null);
-  const hasExp = $derived(I.iso || I.aperture || I.shutter || I.focal);
-  const hasCam = $derived(I.camera || I.lens || hasExp);
   const hasGps = $derived(la != null && lo2 != null);
-  const parts = $derived(dateTimeText(I.taken_at || it.taken_at, l).split(" "));
+  // 0.87.2: 앱 정보창과 같은 구성 (날짜 · "2026년 · 오후 8:28" · 세부정보 · 위치 · 폴더 · 앨범 · 태그)
+  const when = $derived(I.taken_at || it.taken_at);
+  const dTitle = $derived(when ? groupLabel(groupKey(when, l, "day"), "day") : "");
+  const dSub = $derived.by(() => {
+    if (!when) return "";
+    try {
+      return `${groupKey(when, l, "year")}년 · ${new Intl.DateTimeFormat("ko-KR", { timeZone: l, hour: "numeric", minute: "2-digit" }).format(new Date(when))}`;
+    } catch {
+      return "";
+    }
+  });
+  const short = (v) => String(Math.round(v * 10) / 10);
+  const bytes = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB");
+  const specs = $derived(
+    [I.aperture > 0 && "ƒ/" + short(I.aperture), I.shutter > 0 && bxShutter(I.shutter), I.focal > 0 && short(I.focal) + "mm", I.iso > 0 && "ISO " + I.iso].filter(Boolean).join(" · "),
+  );
+  const camReal = $derived(!!VS && VS.camName !== "카메라 정보 없음");
+  const camT = $derived(I.camera || (camReal ? VS.camName : null) || I.lens || (VS && VS.lens) || null);
+  const lensT = $derived(I.lens || (VS && VS.lens) || null);
+  const camSub = $derived([lensT !== camT && lensT, specs, camReal && !VS.lens && VS.guess].filter(Boolean).join(" · "));
+  const RAWX = ["DNG", "ARW", "NEF", "CR2", "CR3", "RAF", "ORF", "RW2", "PEF", "SRW", "RAW", "NRW", "IIQ", "3FR"];
+  const kind = $derived.by(() => {
+    if (I.motion || it.motion) return [ICO.motion, I.motion && I.motion.kind === "motion_photo" ? "모션 포토" : "라이브 포토"];
+    if (RAWX.includes(ext)) return [ICO.raw, "RAW"];
+    if (isVideo) return ((V0.video || {}).frame_rate || 0) >= 100 ? [ICO.slow, "슬로우 모션"] : [ICO.video, null];
+    return [BXI.alb, null];
+  });
+  const fileSub = $derived(
+    [kind[1], I.width && I.height ? `${((I.width * I.height) / 1e6).toFixed(1)} MP · ${I.width}×${I.height}` : null, I.size > 0 ? bytes(I.size) : null, I.mime ? I.mime.split("/").pop().toUpperCase() : ext || null]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  const ICO = {
+    motion: "M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM12 3a9 9 0 0 1 0 18M12 21a9 9 0 0 1 0-18",
+    raw: "M4 5h16v14H4zM8 15V9h2.5a1.5 1.5 0 0 1 0 3H8M10.5 12l1.5 3M14 15l1-6 1 4 1-4 1 6",
+    slow: "M12 3a9 9 0 1 1-9 9M10 9v6l5-3z",
+    video: "M4 7h11v10H4zM15 10l5-3v10l-5-3",
+    copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+    alt: "M3 20l6-10 4 6 3-4 5 8z",
+  };
   const showMap = $derived(hasGps && (cur2 || nbw) && mapOn);
   const coText = $derived(hasGps ? `${la.toFixed(5)}, ${lo2.toFixed(5)}` : "");
 
@@ -50,14 +85,6 @@
   });
   const embTags = $derived((I.embedded_tags || []).filter((n) => !tagList.includes(n)));
 
-  // 동영상 정보 카드 아이콘 (0.71.0)
-  const VP = {
-    film: "M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4",
-    clock: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
-    fps: "M3 12a9 9 0 0 1 18 0M12 12l4-4M7 17h10",
-    chip: "M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4",
-    audio: "M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
-  };
   // 동영상 상세
   const VS = $derived.by(() => {
     if (!isVideo) return null;
@@ -68,11 +95,7 @@
       dv = D.device || {},
       st = D.settings || {},
       ct = D.container || {},
-      ok = V.status === "completed" || V.status === "partial",
-      vsz = bxSize(I.size || D.size_bytes)[0],
-      dw = vd.display_width || I.width,
-      dh2 = vd.display_height || I.height,
-      vmp = dw && dh2 ? ((dw * dh2) / 1e6).toFixed(1) : null;
+      ok = V.status === "completed" || V.status === "partial";
     let when = null;
     if (D.captured_at) {
       when = dateTimeText(D.captured_at, l);
@@ -92,17 +115,9 @@
           ...((V.rawTags.device_probe || {}).strings || []).map((x) => ["파일 안 문자열", x]),
         ]
       : [];
-    const hasExpV = st.iso != null || st.aperture != null || st.shutter || st.focal_length_35mm != null,
-      hdrV = vd.dolby_vision ? "Dolby Vision" : vd.hdr && vd.hdr !== "SDR" ? vd.hdr : null,
-      codecV = (vd.codec && (vd.codec.display || vd.codec.name)) || null,
-      wV = Math.max(dw || 0, dh2 || 0),
-      qV = wV >= 3800 ? "4K" : wV >= 2500 ? "QHD" : wV >= 1900 ? "FHD" : wV >= 1200 ? "HD" : null,
-      fpsV = vd.frame_rate != null ? Math.round(vd.frame_rate) + "fps" : null;
     const camName = bxPhone(dv) || I.camera || (V.guess && bxPhone(V.guess)) || "카메라 정보 없음";
     const lens = dv.lens_model ? dv.lens_model : null;
     const guess = !dv.lens_model && !bxPhone(dv) && !I.camera && V.guess && bxPhone(V.guess) ? `추정: 같은 폴더·같은 시간대 사진 ${V.guess.photos || ""}장의 카메라` : null;
-    const dur2 = bxDur(D.duration_seconds != null ? D.duration_seconds : I.duration) || "-";
-    const audioC = au.codec && (au.codec.display || au.codec.name) ? au.codec.display || au.codec.name : null;
     // 자세히 보기 칸: [제목, [[이름, 값], ...] (값이 비면 "정보 없음", 이름이 null 이면 건너뜀)]
     const boxes = [
       [
@@ -158,17 +173,30 @@
       ],
     ];
     return {
-      note, st, hasExpV, camName, lens, guess, dw, dh2, vmp, qV, fpsV, dur2, vsz, hdrV, codecV, audioC,
-      mute: D.has_audio === false,
-      boxes, rk,
+      note, camName, lens, guess, boxes, rk,
     };
   });
 
-  // 동영상: 있는 값만 그룹에 보인다 (해상도·재생 시간·프레임레이트·코덱은 서로 독립)
-  const hasRes = $derived(!!(VS && VS.dw && VS.dh2));
-  const hasDur = $derived(!!(VS && VS.dur2 && VS.dur2 !== "-"));
-  const nPlay = $derived(VS ? (hasRes ? 1 : 0) + (hasDur ? 1 : 0) + (VS.fpsV ? 1 : 0) + (VS.codecV ? 1 : 0) : 0);
-  const camReal = $derived(!!VS && VS.camName !== "카메라 정보 없음");
+  // 0.87.2: 앱의 "영상 상세" 줄
+  const vRows = $derived.by(() => {
+    if (!isVideo || !I.video || !I.video.data) return null;
+    const D = I.video.data,
+      vd = D.video || {},
+      au = D.audio || {},
+      t = D.duration_seconds != null ? D.duration_seconds : I.duration,
+      p2 = (n) => String(n).padStart(2, "0"),
+      tt = t != null ? Math.round(t) : null;
+    return [
+      ["길이", tt != null ? `${p2(Math.floor(tt / 3600))}:${p2(Math.floor((tt % 3600) / 60))}:${p2(tt % 60)}` : null],
+      ["비디오 코덱", bxCodec(vd.codec)],
+      ["프레임률", vd.frame_rate != null ? short(vd.frame_rate) + " fps" : null],
+      ["HDR", vd.dolby_vision ? "Dolby Vision" : vd.hdr || null],
+      ["소리", D.has_audio == null ? null : D.has_audio ? "있음" : "없음"],
+      ["오디오", [bxCodec(au.codec), au.sample_rate != null ? short(au.sample_rate / 1e3) + " kHz" : null, au.channels != null ? au.channels + "채널" : null].filter(Boolean).join(" · ") || null],
+      ["컨테이너", (D.container || {}).label || null],
+      ["전체 비트레이트", bxBps(D.bit_rate)],
+    ].filter((r) => r[1]);
+  });
 
   const asideRef = (el) => {
     if (!cur2) return;
@@ -185,214 +213,70 @@
   };
 </script>
 
-{#snippet folderVal()}
-  {#if folderLink}
-    <button
-      type="button"
-      class="bx-folderlink"
-      aria-label="이 폴더를 폴더 보기에서 열기"
-      onclick={(e) => {
-        e.stopPropagation();
-        sh.gxGoFolder(I.folder_id);
-      }}>{folderText}</button
-    >
-  {:else}{folderText}{/if}
-{/snippet}
-
-
-{#snippet gpsTile()}
-  {#if showMap}
-    <div class="bx-sec ix-gt">촬영 위치</div>
-    <div class="bx-tile bx-w2 bx-mapt">
-      <MxMini lat={la} lon={lo2} wait={0} onOpen={openMap} />
-      <div class="bx-ovt">
-        <span class="bx-ovpin"><Icon b="pin" size={20} w={1.8} /></span>
-        <b class="bx-ovn"><RegionName lat={la} lon={lo2} /></b>
-      </div>
-      <button type="button" class="bx-ov bx-ov-b bx-ovb" onclick={openMap}>지도에서 보기</button>
-      <button type="button" class="bx-ov bx-ov-c bx-ovb" onclick={copyCo}>{coText}</button>
+{#snippet ln(path, title, sub, onclick, trail)}
+  {#if onclick}
+    <div class="ia-ln ia-click" role="button" tabindex="0" {onclick} onkeydown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onclick())}>
+      <span class="ia-i"><Icon d={path} size={24} w={1.7} /></span>
+      <span class="ia-tx"><b>{title}</b>{#if sub}<small>{sub}</small>{/if}</span>
+      {#if trail}{@render trail()}{/if}
+    </div>
+  {:else}
+    <div class="ia-ln">
+      <span class="ia-i">{#if path}<Icon d={path} size={24} w={1.7} />{/if}</span>
+      <span class="ia-tx"><b>{title}</b>{#if sub}<small>{sub}</small>{/if}</span>
     </div>
   {/if}
 {/snippet}
 
-{#snippet envTile()}
-  <div class="bx-tile bx-w2 bx-env" style="display: none" {@attach envRef}></div>
+{#snippet field(k, v)}
+  <div class="ia-f"><span>{k}</span><b>{v == null || v === "" ? "정보 없음" : v}</b></div>
 {/snippet}
 
-{#snippet spec(ic2, lab, val, sub)}
-  <div class="ix-s" aria-label="{lab} {val}{sub ? ' ' + sub : ''}">
-    <span class="ix-si"><Icon b={ic2} size={15} w={1.9} /></span>
-    <b class="ix-v">{val}</b>
-    {#if sub}<span class="ix-sub">{sub}</span>{/if}
-  </div>
-{/snippet}
-
-{#snippet specD(path, lab, val)}
-  <div class="ix-s" aria-label="{lab} {val}">
-    <span class="ix-si"><Icon d={path} size={15} w={1.9} /></span>
-    <b class="ix-v">{val}</b>
-  </div>
-{/snippet}
-
-{#snippet fr(k, v)}
-  <div class="ix-fr"><span class="ix-fk">{k}</span><span class="ix-fv">{v}</span></div>
-{/snippet}
-
-{#snippet line(lab, val)}
-  <div class="bx-line">
-    <span class="bx-k">{lab}</span><span class="bx-v">{#if val == null || val === ""}<span class="bx-na">정보 없음</span>{:else}{val}{/if}</span>
-  </div>
-{/snippet}
-
-{#snippet tagChips()}
-  {#each tagList as n, i (i)}<span class="bx-chip tg">#{n}</span>{/each}
-  {#each embTags as n, i (i)}<span class="bx-chip tg tg-e" title="사진 파일에 들어 있는 태그">#{n}</span>{/each}
-{/snippet}
-
-{#snippet statV(a, v)}
-  <div class="bx-stat"><span class="bx-k">{a}</span><b class="bx-n">{v}</b></div>
+{#snippet copyBtn()}
+  <button type="button" class="ia-tb" aria-label="좌표 복사" onclick={(e) => (e.stopPropagation(), copyCo())}><Icon d={ICO.copy} size={22} w={1.7} /></button>
 {/snippet}
 
 <aside
   {@attach asideRef}
-  class="bx-sheet{sheet ? ' bx-sheet-open' : ''}{sheet && tall ? ' bx-sheet-tall' : ''}"
+  class="bx-sheet ia{sheet ? ' bx-sheet-open' : ''}{sheet && tall ? ' bx-sheet-tall' : ''}"
   aria-hidden={!sheet}
 >
   <button type="button" class="bx-grab-h" aria-label="정보 닫기" onclick={onClose}><span class="bx-grab"></span></button>
   <div {@attach bodyRef} class="bx-sheet-body">
-    <div class="bx-head ix-head">
-      <h2 class="bx-date ix-date">{parts.slice(0, 4).join(" ")} <span class="bx-time ix-time">{parts.slice(4).join(" ")}</span></h2>
+    <div class="ia-head">
+      <h2>{dTitle}</h2>
+      {#if dSub}<p>{dSub}</p>{/if}
     </div>
-    {#if isVideo && VS}
-      <div class="ix-body">
-        {#if VS.note}<div class="ix-note" role="status">{VS.note}</div>{/if}
-        {#if camReal || VS.lens || VS.hasExpV}
-          <div class="ix-gt">촬영 정보</div>
-          <section class="ix-card">
-            {#if camReal || VS.lens}
-              <div class="ix-cam">
-                <span class="ix-cam-i"><Icon b="cam" size={18} w={1.8} /></span>
-                <div class="ix-col">
-                  <b class="ix-camn">{camReal ? VS.camName : VS.lens}</b>
-                  {#if camReal && VS.lens}<span class="ix-lens">{VS.lens}</span>{:else if camReal && VS.guess}<span class="ix-lens">{VS.guess}</span>{/if}
-                </div>
-              </div>
-            {/if}
-            {#if VS.hasExpV}
-              <div class="ix-exp{camReal || VS.lens ? '' : ' ix-exp-only'}">
-                {#if VS.st.aperture != null}{@render spec("ap", "조리개", "ƒ/" + +VS.st.aperture.toFixed(1))}{/if}
-                {#if VS.st.shutter}{@render spec("sh", "셔터", VS.st.shutter)}{/if}
-                {#if VS.st.focal_length_35mm != null}{@render spec("fo", "초점거리", Math.round(VS.st.focal_length_35mm) + "mm")}{/if}
-                {#if VS.st.iso != null}{@render spec("iso", "ISO", "ISO " + VS.st.iso)}{/if}
-              </div>
-            {/if}
-          </section>
-        {/if}
-        {#if nPlay}
-          <div class="ix-gt">영상 정보</div>
-          <section class="ix-card">
-            {#if hasRes}
-              <div class="ix-cam">
-                <span class="ix-cam-i"><Icon d={VP.film} size={18} w={1.8} /></span>
-                <div class="ix-col">
-                  <b class="ix-camn">{VS.qV ? VS.qV + " · " : ""}{`${VS.dw}\xD7${VS.dh2}`}{#if VS.hdrV}<span class="ix-hdr">{VS.hdrV}</span>{/if}</b>
-                  {#if VS.vmp}<span class="ix-lens ix-lens-g">{VS.vmp} MP</span>{/if}
-                </div>
-              </div>
-            {/if}
-            <div class="ix-exp{hasRes ? '' : ' ix-exp-only'}">
-              {#if hasDur}{@render specD(VP.clock, "재생 시간", VS.dur2)}{/if}
-              {#if VS.fpsV}{@render specD(VP.fps, "프레임레이트", VS.fpsV)}{/if}
-              {#if VS.codecV}{@render specD(VP.chip, "코덱", VS.codecV.split(" ")[0])}{/if}
-              {#if VS.audioC}{@render specD(VP.audio, "오디오", VS.audioC)}{/if}
-            </div>
-          </section>
-        {/if}
-        {@render gpsTile()}
-        {#if I.filename || ext || (VS.vsz && VS.vsz !== "-")}
-          <div class="ix-gt ix-gt-f">파일 정보</div>
-          <section class="ix-card ix-fcard">
-            {#if I.filename}{@render fr("파일명", I.filename)}{/if}
-            {#if ext}{@render fr("형식", ext + (VS.mute ? " · 무음" : ""))}{/if}
-            {#if VS.vsz && VS.vsz !== "-"}{@render fr("크기", VS.vsz)}{/if}
-          </section>
-        {/if}
-        {@render envTile()}
-        <section class="ix-list">
-          <div class="ix-row">
-            <span class="ix-rk"><Icon b="folder" size={16} w={1.9} />폴더</span>
-            <div class="bx-path ix-rv">{#if I.folder}{@render folderVal()}{:else}-{/if}</div>
-          </div>
-          <div class="ix-row">
-            <span class="ix-rk"><Icon b="alb" size={16} w={1.9} />앨범</span>
-            <div class="bx-albs ix-rv">{#each I.albums || [] as a (a.id)}<span class="bx-alb">{a.name}</span>{/each}<button type="button" class="ix-add" aria-label="앨범에 추가" onclick={() => (sh.axAdd ? sh.axAdd(it) : say && say("앨범을 아직 불러오지 못했어요"))}><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>{(I.albums || []).length ? "" : "앨범에 추가"}</button></div>
-          </div>
-          <div class="ix-row ix-tags bx-chiprow">{@render tagChips()}<button type="button" class="ix-add" aria-label="태그 추가" onclick={() => (sh.GxFt ? sh.GxFt.tags(it, tagList, refresh) : say && say("태그를 아직 불러오지 못했어요"))}><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>{tagList.length || embTags.length ? "" : "태그 추가"}</button></div>
-        </section>
-        {#if rawOpen}
-          {#each VS.boxes as bx (bx[0])}
-            <div class="bx-sec">{bx[0]}</div>
-            <div class="bx-tile bx-w2 bx-rows">
-              {#each bx[1] as r (r[0])}{@render line(r[0], r[1])}{/each}
-            </div>
-          {/each}
-          <div class="bx-sec">분류 정보</div>
-        {/if}
-        <button type="button" class="bx-chip bx-rawb" onclick={() => onRaw(!rawOpen)}>{rawOpen ? "간단히 보기" : "자세한 정보 보기"}</button>
-        {#if rawOpen && VS.rk.length}
-          <div class="bx-tile bx-w2 bx-raw">
-            {#each VS.rk as x, i (i)}<div class="bx-rawl"><span>{x[0]}</span><b>{x[1]}</b></div>{/each}
-          </div>
-        {/if}
-      </div>
-    {:else}
-      <div class="ix-body">
-        {#if hasCam}
-          <div class="ix-gt">촬영 정보</div>
-          <section class="ix-card">
-            {#if I.camera || I.lens}
-              <div class="ix-cam">
-                <span class="ix-cam-i"><Icon b="cam" size={18} w={1.8} /></span>
-                <div class="ix-col">
-                  <b class="ix-camn">{I.camera || I.lens}</b>
-                  {#if I.camera && I.lens}<span class="ix-lens">{I.lens}</span>{/if}
-                </div>
-              </div>
-            {/if}
-            {#if hasExp}
-              <div class="ix-exp{I.camera || I.lens ? '' : ' ix-exp-only'}">
-                {#if I.aperture}{@render spec("ap", "조리개", "ƒ/" + +I.aperture.toFixed(1))}{/if}
-                {#if I.shutter}{@render spec("sh", "셔터", bxShutter(I.shutter))}{/if}
-                {#if I.focal}{@render spec("fo", "초점거리", Math.round(I.focal) + "mm")}{/if}
-                {#if I.iso}{@render spec("iso", "ISO", "ISO " + I.iso)}{/if}
-              </div>
-            {/if}
-          </section>
-        {/if}
-        {@render gpsTile()}
-        {#if I.filename || ext || I.motion || (sz && sz !== "-") || (I.width && I.height) || I._err}
-        <div class="ix-gt ix-gt-f">파일 정보</div>
-        <section class="ix-card ix-fcard">
-          {#if I.filename}{@render fr("파일명", I.filename)}{/if}
-          {@render fr("형식", (I.motion ? (I.motion.kind === "live_photo" ? "라이브 포토 · " : "모션 포토 · ") : "") + (ext || "사진"))}
-          {#if sz && sz !== "-"}{@render fr("크기", sz)}{/if}
-          {#if I.width && I.height}{@render fr("해상도", `${I.width}\xD7${I.height}` + (mp2 ? ` · ${mp2} MP` : ""))}{/if}
-          {#if I._err}{@render fr("상태", `정보를 불러오지 못했어요 (${I._err})`)}{/if}
-        </section>
-        {/if}
-        {@render envTile()}
-        <section class="ix-list">
-          <div class="ix-row">
-            <span class="ix-rk"><Icon b="folder" size={16} w={1.9} />폴더</span>
-            <div class="bx-path ix-rv">{#if I.folder}{@render folderVal()}{:else}-{/if}</div>
-          </div>
-          <div class="ix-row">
-            <span class="ix-rk"><Icon b="alb" size={16} w={1.9} />앨범</span>
-            <div class="bx-albs ix-rv">{#each I.albums || [] as a (a.id)}<span class="bx-alb">{a.name}</span>{/each}<button type="button" class="ix-add" aria-label="앨범에 추가" onclick={() => (sh.axAdd ? sh.axAdd(it) : say && say("앨범을 아직 불러오지 못했어요"))}><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>{(I.albums || []).length ? "" : "앨범에 추가"}</button></div>
-          </div>
-          <div class="ix-row ix-tags bx-chiprow">{@render tagChips()}<button type="button" class="ix-add" aria-label="태그 추가" onclick={() => (sh.GxFt ? sh.GxFt.tags(it, tagList, refresh) : say && say("태그를 아직 불러오지 못했어요"))}><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>{tagList.length || embTags.length ? "" : "태그 추가"}</button></div>
-        </section>
+    {#if VS && VS.note}<div class="ix-note" role="status">{VS.note}</div>{/if}
+    <div class="ia-sec">세부정보</div>
+    {#if camT || specs}{@render ln(BXI.cam, camT || "촬영 정보", camSub)}{/if}
+    {@render ln(kind[0], I.filename || "파일", I._err ? `정보를 불러오지 못했어요 (${I._err})` : fileSub)}
+    {#if hasGps}
+      <div class="ia-sec">위치</div>
+      {#if showMap}<div class="ia-map"><MxMini lat={la} lon={lo2} wait={0} onOpen={openMap} /></div>{/if}
+      <div class="ia-ln ia-click" role="button" tabindex="0" onclick={openMap} onkeydown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), openMap())}>
+        <span class="ia-i"><Icon d={BXI.pin} size={24} w={1.7} /></span>
+        <span class="ia-tx"><b><RegionName lat={la} lon={lo2} /></b><small>{coText}</small></span>
+        {@render copyBtn()}
       </div>
     {/if}
+    <div class="bx-env ia-env" style="display: none" {@attach envRef}></div>
+    {#if I.folder}{@render ln(BXI.folder, folderText, "폴더", folderLink ? () => sh.gxGoFolder(I.folder_id) : null)}{/if}
+    {#if vRows}
+      <div class="ia-sec">영상 상세</div>
+      {#each vRows as r (r[0])}{@render field(r[0], r[1])}{/each}
+      <button type="button" class="ia-tbtn" onclick={() => onRaw(!rawOpen)}>{rawOpen ? "간단히 보기" : "자세한 정보 보기"}</button>
+      {#if rawOpen && VS}
+        {#each VS.boxes as bx (bx[0])}{#each bx[1] as r (r[0])}{#if r[1] != null && r[1] !== ""}{@render field(r[0], r[1])}{/if}{/each}{/each}
+        {#each VS.rk as x, i (i)}{@render field(x[0], x[1])}{/each}
+      {/if}
+    {:else if isVideo && VS}
+      <div class="ia-sec">영상 상세</div>
+      {@render ln(null, I.video && (I.video.status === "failed" || I.video.status === "unsupported") ? "이 동영상은 분석할 수 없어요" : "분석하는 중이에요. 잠시 뒤 다시 열어 보세요", null)}
+    {/if}
+    <div class="ia-sec">앨범<button type="button" class="ia-tbtn" onclick={() => (sh.axAdd ? sh.axAdd(it) : say && say("앨범을 아직 불러오지 못했어요"))}>앨범에 추가</button></div>
+    {#each I.albums || [] as a (a.id)}{@render ln(BXI.alb, a.name, null)}{/each}
+    <div class="ia-sec">태그<button type="button" class="ia-tbtn" onclick={() => (sh.GxFt ? sh.GxFt.tags(it, tagList, refresh) : say && say("태그를 아직 불러오지 못했어요"))}>태그 편집</button></div>
+    {#if tagList.length || embTags.length}<p class="ia-tags">{[...tagList, ...embTags].map((n) => "#" + n).join("  ")}</p>{/if}
   </div>
 </aside>

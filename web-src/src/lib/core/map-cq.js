@@ -185,6 +185,7 @@ export function mxCqLists(G2) {
     id: r.f.properties.id,
     name: r.f.properties.n,
     n: r.n,
+    cells: r.cl ? r.cl.length : 0,
     t0: r.t0 || 0,
     ym: r.ym | 0,
     yn: r.yn || {},
@@ -192,6 +193,7 @@ export function mxCqLists(G2) {
     lat: r.bc ? r.bc[0] : 0,
     lon: r.bc ? r.bc[1] : 0,
     kr,
+    iso: kr ? r.iso : r.f.properties.id,
     parent: kr ? nm(r.iso) : "",
     k: kr ? 0 : lit[r.f.properties.id] || 0,
     pct:
@@ -216,7 +218,7 @@ export function mxCqLists(G2) {
       .filter((r) => r.n > 0)
       .map((r) => mk(r, true))
       .sort(by),
-    w: { n: w, total: un.size, o: cl.length - w },
+    w: { n: w, total: un.size, o: cl.length - w, all: G2.c.length },
   };
 }
 

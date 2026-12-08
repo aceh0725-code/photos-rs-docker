@@ -91,7 +91,6 @@ const setTheme = (v) => {
             ["1", "보통"],
             ["2", "높음"],
           ], setHeat)}</div></div>{:else}<div
-  class="gs-sec"><span>언어</span></div><div
   class="gs-rows"><div
     class="gs-row gs-col">{@render seg(lg, [
             ["system", "시스템"],

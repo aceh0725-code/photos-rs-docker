@@ -43,11 +43,11 @@
     pw = $state(""),
     err = $state(null),
     busy = $state(false),
-    see = $state(false),
     otp = $state(""),
     need = $state(false);
-  function swap() {
-    prov = prov === "app" ? "synology" : "app";
+  function setProv(v) {
+    if (prov === v) return;
+    prov = v;
     pw = "";
     otp = "";
     need = false;
@@ -106,99 +106,52 @@
   }
 </script>
 
-<main class="lg-root">
+<!-- 0.87.7 (앱과 같게): 색 번짐 바탕, "photos" · "내 서버에 로그인하세요", 앱 계정/Synology 계정 칩, 둥근 입력칸 -->
+<main class="lg-root lg-pt">
   <div class="lg-bg" aria-hidden="true"></div>
-  <img
-    class="lg-photo"
-    src="/assets/login-bg-2.jpg"
-    alt=""
-    draggable="false"
-    onload={(e) => e.currentTarget.classList.add("lg-photo-on")}
-    onerror={(e) => (e.currentTarget.style.display = "none")}
-  />
-  <div class="lg-scrim" aria-hidden="true"></div>
   <div class="lg-wrap">
     <header class="lg-head">
       <div class="lg-logo lg-logo-img">
         <img src="/icons/icon-192.png?v=5" alt="" width="88" height="88" draggable="false" />
       </div>
-      <h1 class="lg-title">Photos</h1>
-      <p class="lg-sub">{setup ? "처음 쓸 관리자 계정을 만드세요" : hybrid && prov === "synology" ? "Synology 계정으로 로그인하세요" : local ? "계정으로 로그인하세요" : "NAS 계정으로 로그인하세요"}</p>
+      <h1 class="lg-title">photos</h1>
+      <p class="lg-sub">{setup ? "처음 쓸 관리자 계정을 만드세요" : "내 서버에 로그인하세요"}</p>
     </header>
     <form onsubmit={submit} class="lg-form" aria-label={setup ? "관리자 계정 만들기" : "로그인"}>
+      {#if syn && !setup}<div class="pt-pills lg-prov" role="group" aria-label="계정 종류">
+        <button type="button" class={"pt-pill" + (prov === "app" ? " on" : "")} aria-pressed={prov === "app"} disabled={busy} onclick={() => setProv("app")}>앱 계정</button>
+        <button type="button" class={"pt-pill" + (prov === "synology" ? " on" : "")} aria-pressed={prov === "synology"} disabled={busy} onclick={() => setProv("synology")}>Synology 계정</button>
+      </div>{/if}
       <label class="lg-field">
-        <span class="lg-label">계정</span>
         <span class="lg-input">
-          <span class="lg-ic">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" />
-            </svg>
-          </span>
           <!-- svelte-ignore a11y_autofocus -->
-          <input bind:value={acct} placeholder={hybrid && prov === "synology" ? "Synology 아이디" : local ? "아이디" : "NAS 아이디"} autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="64" required autofocus />
+          <input bind:value={acct} placeholder="아이디" aria-label="아이디" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="64" required autofocus />
         </span>
       </label>
       <label class="lg-field">
-        <span class="lg-label">비밀번호</span>
         <span class="lg-input">
-          <span class="lg-ic">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="11" width="16" height="10" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />
-            </svg>
-          </span>
-          <input type={see ? "text" : "password"} bind:value={pw} placeholder={setup ? `비밀번호 (${minPw}자 이상)` : "비밀번호 입력"} autocomplete={setup ? "new-password" : "current-password"} required />
-          <button type="button" class="lg-eye" aria-label="비밀번호 보기 전환" onclick={() => (see = !see)}>
-            {#if see}
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" />
-              </svg>
-            {:else}
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 3l18 18M10.6 5.1A9.7 9.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.7A16.6 16.6 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-              </svg>
-            {/if}
-          </button>
+          <input type="password" bind:value={pw} placeholder={setup ? `비밀번호 (${minPw}자 이상)` : "비밀번호"} aria-label="비밀번호" autocomplete={setup ? "new-password" : "current-password"} required />
         </span>
       </label>
       {#if setup}
         <label class="lg-field">
-          <span class="lg-label">비밀번호 확인</span>
           <span class="lg-input">
-            <span class="lg-ic">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="4" y="11" width="16" height="10" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />
-              </svg>
-            </span>
-            <input type={see ? "text" : "password"} bind:value={pw2} placeholder="비밀번호 다시 입력" autocomplete="new-password" required />
+            <input type="password" bind:value={pw2} placeholder="비밀번호 다시 입력" aria-label="비밀번호 확인" autocomplete="new-password" required />
           </span>
         </label>
       {/if}
       {#if need}
         <label class="lg-field">
-          <span class="lg-label">2단계 인증 코드</span>
           <span class="lg-input">
             <!-- svelte-ignore a11y_autofocus -->
-            <input bind:value={otp} placeholder="인증 코드" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="16" required autofocus />
+            <input bind:value={otp} placeholder="2단계 인증 코드" aria-label="2단계 인증 코드" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="16" required autofocus />
           </span>
         </label>
       {/if}
       {#if err}<p role="alert" class="lg-err">{err}</p>{/if}
       <button type="submit" disabled={busy || !acct || !pw || (need && !otp) || (setup && !pw2)} class="lg-btn">
-        {#if busy}<span class="lg-spin" aria-label="로그인 중"></span>{:else if setup}관리자 계정 만들기{:else}로그인{/if}
+        {#if busy}로그인 중…{:else if setup}관리자 계정 만들기{:else}로그인{/if}
       </button>
-      {#if syn && !setup}
-        <div class="lg-or" aria-hidden="true"><span>또는</span></div>
-        <button type="button" class="lg-alt" disabled={busy} onclick={swap}>
-          {#if prov === "app"}
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" />
-            </svg>
-            Synology 계정으로 로그인
-          {:else}
-            앱 계정으로 로그인
-          {/if}
-        </button>
-      {/if}
     </form>
     <p class="lg-ver">버전 {GXV}</p>
   </div>

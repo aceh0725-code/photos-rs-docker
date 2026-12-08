@@ -157,4 +157,4 @@ const C_jp = jp;
       stroke-linecap="round"
       stroke-linejoin="round"
       aria-hidden="true"><path
-        d="M15 5l-7 7 7 7"></path></svg></button>{#if view != null && items[view]}<C_jp {items} index={view} timeZone={tz} onIndexChange={setView} onClose={() => setView(null)} />{/if}</div>
+        d="M19 12H5M12 19l-7-7 7-7"></path></svg></button>{#if view != null && items[view]}<C_jp {items} index={view} timeZone={tz} onIndexChange={setView} onClose={() => setView(null)} />{/if}</div>

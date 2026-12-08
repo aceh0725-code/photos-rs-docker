@@ -3,11 +3,11 @@
   import { notice } from "../lib/snack.js";
   import Icon from "../ui/Icon.svelte";
   import { untrack } from "svelte";
-  import { text, styleStr, noFalse, attachRef } from "../lib/dom.js";
+  import { text, noFalse, attachRef } from "../lib/dom.js";
   import { apiFetch } from "../lib/core/net.js";
-  import { fxMem, FX_PLACE } from "../lib/core/folders.js";
+  import { fxMem } from "../lib/core/folders.js";
   import { axMem } from "../lib/core/albums.js";
-  import { GXV } from "../lib/core/version.js";
+  import { GXV, gxApplyVer } from "../lib/core/version.js";
   import { mxReset } from "../lib/core/map-data.js";
   import { GX_SEC } from "../lib/core/session.js";
   import GxAccounts from "./GxAccounts.svelte";
@@ -20,6 +20,7 @@
   import GxShowSet from "../settings/GxShowSet.svelte";
   import GxUpSet from "../settings/GxUpSet.svelte";
   import GxSaver from "../settings/GxSaver.svelte";
+  import GxStatus from "../settings/GxStatus.svelte";
 let { session, onBack, onLogout } = $props();
 // 앱 계정을 쓰는 방식(local, hybrid)에서 앱 계정 본인이나 관리자에게는 "로그인된 기기" 화면에 비밀번호·계정 관리도 함께 있다
 const gxAcc = (session.auth_mode === "local" || session.auth_mode === "hybrid") && (session.local_account || session.is_admin);
@@ -45,36 +46,32 @@ const setPg = (v) => {
     if (back && listY.current) requestAnimationFrame(() => { const b = document.querySelector(".gs-root .gs-body"); b && (b.scrollTop = listY.current); });
   };
 closeOnBack(() => (pg != null), () => (() => setPg(null))());
+// 0.87.7 (앱과 같게): 서버 저장공간은 저절로 다시 묻지 않는다. 설정을 열 때 한 번, 저장공간 화면에 들어올 때와 머리의 다시 받기를 누를 때만
+let stDead = false;
+const stG0 = sh.gxGen || 0;
+function stGo() {
+  return apiFetch("/api/cache/status")
+    .then((r) => {
+      if ((sh.gxGen || 0) !== stG0) return;
+      sh.gxCS = r;
+      stDead || (setSt(r), setErr(false));
+    })
+    .catch(() => {
+      stDead || setErr(true);
+    });
+}
 watch(() => [], () => {
-    let dead = false,
-      t = 0;
-    const g0 = sh.gxGen || 0,
-      go = () =>
-        apiFetch("/api/cache/status")
-          .then((r) => {
-            if ((sh.gxGen || 0) !== g0) return;
-            sh.gxCS = r;
-            dead || (setSt(r), setErr(false));
-          })
-          .catch(() => {
-            dead || setErr(true);
-          })
-          .finally(() => {
-            const c = sh.gxCS;
-            dead || (t = setTimeout(tick, c && c.done >= c.total ? 3e4 : 8e3));
-          }),
-      // 0.73.0: 다시 묻는 것은 "저장공간" 화면을 보고 있을 때만 (라이브러리 전체를 세는 무거운 질의라, 다른 설정 화면에서는 NAS 를 쉬게 둔다)
-      tick = () => {
-        if (dead) return;
-        if (pg === "status") go();
-        else t = setTimeout(tick, 2e3);
-      };
-    go();
+    stGo();
     return () => {
-      dead = true;
-      clearTimeout(t);
+      stDead = true;
     };
   });
+let stSeen = false;
+$effect(() => {
+  if (pg !== "status") return;
+  if (stSeen) untrack(stGo);
+  stSeen = true;
+});
 function cnt() {
     // 0.60.1: 저장된 썸네일 용량이 안 나오던 문제. 개수(keys)가 오래 걸리면 용량도 같이 멈춰 있었다.
     // 용량은 브라우저가 알려 주는 캐시 저장소 사용량(storage.estimate)을 바로 쓰고, 없으면 표본을 본문으로 잰다.
@@ -179,43 +176,9 @@ const fb = (n) =>
 
 const num = (n) => n.toLocaleString("ko-KR");
 
-const tot = $derived(st ? st.total : 0);
-
-const done = $derived(st ? Math.min(st.done, st.total) : 0);
-
-const pct = $derived(tot ? Math.floor((done * 100) / tot) : 100);
-
-const fin = $derived(st && done >= tot);
-
-const bytes = $derived(st ? st.bytes : {});
-
-const bt = $derived(["thumb", "mid", "preview", "poster"].reduce(
-      (a, k) => a + ((bytes[k] || {}).size || 0),
-      0,
-    ));
-
-// 0.60.1: 저장공간 막대 색 = 사진 종류
-const KINDS = [
-  ["photo", "사진", "#2563eb"],
-  ["live", "라이브 포토", "#8b5cf6"],
-  ["pano360", "360도", "#14b8a6"],
-  ["raw", "RAW", "#ec4899"],
-  ["video", "동영상", "#f59e0b"],
-];
-
-const kinds = $derived(st && st.kinds ? st.kinds : {});
-const kTot = $derived(KINDS.reduce((a, k) => a + ((kinds[k[0]] || {}).size || 0), 0));
-const cols = $derived({
-      thumb: "#2563eb",
-      mid: "#38bdf8",
-      preview: "#94a3b8",
-      poster: "#94a3b8",
-    });
 </script>
 {#snippet secList(setPg)}<div class="gs-list">{#each SEC as x, i (x[0])}{#if i === 0 || x[3] !== SEC[i - 1][3]}<div class="gs-lg">{x[3]}</div>{/if}<button type="button" class="gs-lrow" onclick={() => setPg(x[0])}><span class="gs-li"><Icon d={x[4]} size={20} /></span><span class="gx-col"><span class="gs-lt">{x[1]}</span><span class="gs-ld">{x[2]}</span></span><svg class="gs-chev" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>{/each}</div>{/snippet}
-{#snippet kStack(kinds, tot)}<div
-  class="gs-stack">{#each KINDS.filter((k) => kinds && kinds[k[0]] && kinds[k[0]].size) as k (k[0])}<div
-    style={styleStr({ width: (tot ? (kinds[k[0]].size * 100) / tot : 0) + "%", background: k[2] })}></div>{/each}</div>{/snippet}
+
 
 
 {#snippet svg(d, s = 22)}<svg
@@ -237,70 +200,14 @@ const cols = $derived({
       type="button"
       class="gs-back"
       aria-label="뒤로"
-      onclick={() => (pg ? setPg(null) : onBack())}>{@render svg("M15 18l-6-6 6-6", 22)}</button><span
-      class="gs-title">{#if pg}{text((SEC.find((x) => x[0] === pg) || [0, "설정"])[1])}{:else}설정{/if}</span><span
-      class="gs-sp"></span></header>{#key pg || "list"}<div
-    class="gs-body">{#if pg == null}<GxProfile className="gs-prof" {session} {onLogout} onMsg={(m) => notice(m)} />{/if}{#if pg === "status"}<div
-  class="gs-sec"><span>썸네일</span>{#if st}<span
-    class={"gs-state" + (fin ? "" : " gs-live")}>{#if !fin}<i></i>{/if}{#if fin}{#if tot}완료{:else}사진 없음{/if}{:else}{`생성 중 • ${pct}%`}{/if}</span>{/if}</div><div
-  class="gs-card">{#if err && !st}<div
-    class="gs-note">상태를 불러오지 못했어요</div>{:else if !st}<div
-    class="gs-note">확인하는 중</div>{:else}{#key "a"}<div
-    class="gs-big"><div><b>{num(done)}</b><span>{` / ${num(tot)}장`}</span></div><em>{#if fin}모두 만들어졌어요{:else}{`남은 사진 ${num(tot - done)}장`}{/if}</em></div>{/key}{#key "b"}<div
-    class="gs-bar"><div
-      style={styleStr({ width: pct + "%" })}></div></div>{/key}{#key "c"}<div
-    class="gs-sub"><span>{#if fin}새 사진이 들어오면 자동으로 만들어요{:else if st.processing}{`${st.processing} 처리 중`}{:else}대기 중{/if}</span></div>{/key}{/if}</div><div
-  class="gs-hint">내 계정으로 볼 수 있는 폴더의 사진만 세요. 권한이 겹쳐 같은 사진이 여러 폴더로 보이면 한 장으로 세고, 이미 만들어진 것으로 봐요.</div>{#if st &&
-            kTot > 0}<div
-  class="gs-sec"><span>종류별 용량</span></div>{/if}{#if st &&
-            kTot > 0}<div
-  class="gs-rows"><div
-    class="gs-row gs-col"><div
-      class="gs-line"><span
-        class="gs-k">전체</span><span
-        class="gs-v">{fb(kTot)}</span></div>{@render kStack(kinds, kTot)}<div
-      class="gs-leg">{#each KINDS.filter((k) => kinds[k[0]] && kinds[k[0]].count) as k (k[0])}<span><i
-          style={styleStr({ background: k[2] })}></i><em>{k[1]}</em><b>{`${num(kinds[k[0]].count)}장 \xB7 ${fb(kinds[k[0]].size)}`}</b></span>{/each}</div></div></div>{/if}{#if st &&
-            st.sources.length > 0}<div
-  class="gs-sec"><span>폴더별 현황</span></div>{/if}{#if st &&
-            st.sources.length > 0}<div
-  class="gs-hint gs-hint-up">용량은 폴더 전체가 아니라, 앱이 색인한 사진·동영상 파일 크기의 합이에요. 문서 같은 다른 파일은 포함하지 않아요.</div>{/if}{#if st &&
-            st.sources.length > 0}<div
-  class="gs-rows">{#each st.sources as x (x.name)}<div
-    class="gs-row gs-col"><div
-      class="gs-line"><span
-        class="gs-k">{text(x.label || {
-                        homes: "개인 폴더",
-                        home: "개인 폴더",
-                        photo: "공유 폴더",
-                        shared: "공유 폴더",
-                      }[x.name] || x.name)}</span><span
-        class="gs-v">{`${num(x.done)} / ${num(x.total)}장 \xB7 ${fb(x.bytes || 0)}`}</span></div>{#if x.place && FX_PLACE[x.place]}<div
-      class="gs-sm">{FX_PLACE[x.place].sub}</div>{/if}{#if x.kinds && Object.keys(x.kinds).length}{@render kStack(x.kinds, KINDS.reduce((a, k) => a + ((x.kinds[k[0]] || {}).size || 0), 0))}<div
-      class="gs-leg">{#each KINDS.filter((k) => x.kinds[k[0]] && x.kinds[k[0]].count) as k (k[0])}<span><i
-          style={styleStr({ background: k[2] })}></i><em>{k[1]}</em><b>{`${num(x.kinds[k[0]].count)}장 \xB7 ${fb(x.kinds[k[0]].size)}`}</b></span>{/each}</div>{:else}<div
-      class="gs-bar gs-thin"><div
-        style={styleStr({ width: (x.total ? Math.floor((x.done * 100) / x.total) : 0) + "%" })}></div></div>{/if}</div>{/each}</div>{/if}{#if st}<div
-  class="gs-sec"><span>서버 캐시 용량</span></div>{/if}{#if st}<div
-  class="gs-rows"><div
-    class="gs-row gs-col"><div
-      class="gs-line"><span
-        class="gs-k">전체 사용량</span><span
-        class="gs-v">{fb(bt)}</span></div><div
-      class="gs-stack">{#each ["thumb", "mid", "preview", "poster"]
-                    .filter((k) => bytes[k]) as k (k)}<div
-        style={styleStr({
-                          width: (bt ? (bytes[k].size * 100) / bt : 0) + "%",
-                          background: cols[k],
-                        })}></div>{/each}</div><div
-      class="gs-leg">{#each [
-                    ["thumb", "썸네일"],
-                    ["mid", "중간 크기"],
-                    ["preview", "큰 이미지"],
-                    ["poster", "동영상 표지"],
-                  ]
-                    .filter((x) => bytes[x[0]]) as x (x[0])}<span><i
-          style={styleStr({ background: cols[x[0]] })}></i><em>{x[1]}</em><b>{fb(bytes[x[0]].size)}</b></span>{/each}</div></div></div>{/if}{/if}{#if pg === "device"}<div
+      onclick={() => (pg ? setPg(null) : onBack())}>{@render svg("M19 12H5M12 19l-7-7 7-7", 22)}</button><span
+      class="gs-title">{#if pg === "status"}서버 저장공간{:else if pg}{text((SEC.find((x) => x[0] === pg) || [0, "설정"])[1])}{:else}설정{/if}</span>{#if pg === "status"}<button
+      type="button"
+      class="gs-back"
+      aria-label="다시 받기"
+      onclick={stGo}>{@render svg("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7", 22)}</button>{:else}<span
+      class="gs-sp"></span>{/if}</header>{#key pg || "list"}<div
+    class="gs-body">{#if pg == null}<GxProfile className="gs-prof" {session} {onLogout} onMsg={(m) => notice(m)} />{/if}{#if pg === "status"}<GxStatus {st} {err} />{/if}{#if pg === "device"}<div
   class="gs-sec"><span>이 기기에 저장된 것</span></div><div
   class="gs-rows"><div
     class="gs-row"><div
@@ -342,11 +249,10 @@ const cols = $derived({
         class="gs-sw-k"
         aria-hidden="true"></span></button></div></div>{/if}{#if pg === "lang"}<GxLookSet part="lang" />{/if}{#if pg === "diag"}<GxDiagSet />{/if}{#if pg === "linkaddr"}<GxLinkAddr />{/if}{#if pg === "show"}<GxShowSet />{/if}{#if pg === "upload"}<GxUpSet />{/if}{#if pg === "saver"}<GxSaver tz={session.timezone} />{/if}{#if pg === "account"}{#if gxAcc}<GxAccounts {session} />{/if}<div
   class="gs-sec"><span>로그인된 기기</span></div><GxDevices local={!!session.local_account} />{/if}{#if pg === "about"}<div
-  class="gs-sec"><span>앱 정보</span></div><div
   class="gs-rows"><div
     class="gs-row"><span
       class="gs-k">버전</span><span
-      class="gs-v">{GXV}</span></div></div><div
+      class="gs-v">{GXV}{#if sh.gxVmOn}<button type="button" class="gx-vm-b" onclick={gxApplyVer}>새 버전 적용</button>{/if}</span></div></div><div
   class="gs-sec"><span>지도 출처</span></div><div
   class="gs-rows"><div
     class="gs-row gs-col"><span

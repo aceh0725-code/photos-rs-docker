@@ -10,18 +10,32 @@
   import { mxCqLoad, mxCqCount, mxEn } from "../lib/core/map-country.js";
   import { mxCqPhotos } from "../lib/core/map-cq.js";
   import { closeOnBack } from "../lib/hooks.svelte.js";
+  import { notice } from "../lib/snack.js";
   import GxIp from "./Thumb.svelte";
   import GxFavs from "./GxFavs.svelte";
   import EmptyArt from "./EmptyArt.svelte";
   import Viewer from "../viewer/Viewer.svelte";
+  import { axApi } from "../lib/core/albums.js";
+  import { rcMem, rcLoad, rcSave, rcScope, dsumNow, dsumFetch } from "../lib/core/discover.js";
 
-  let { tz, onClose, onFolder, onRegion, hidden = false } = $props();
-  // 0.63.0: 최근 검색어 (이 기기에만 저장, 최대 8개)
-  const RK = "gx.sq";
-  const recLoad = () => { try { const v = JSON.parse(localStorage.getItem(RK) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 8) : []; } catch { return []; } };
-  let recent = $state.raw(recLoad());
-  const recSave = (l) => { recent = l; try { localStorage.setItem(RK, JSON.stringify(l)); } catch { /* 저장 못 해도 화면은 그대로 */ } };
-  const recAdd = (t) => { t = String(t || "").trim(); if (t) recSave([t, ...recent.filter((x) => x !== t)].slice(0, 8)); };
+  let { tz, onClose, onFolder, onMap, scope, hidden = false } = $props();
+  // 0.87.5 (앱과 같게): 검색어가 없을 때 기록 · 종류별(장소 + 동영상 등) · 연도별 · 태그. 모두 색인(DB)만 읽는다
+  const sk = untrack(() => rcScope(scope)); // 검색 창이 열려 있는 동안의 보기 범위
+  let recs = $state.raw((rcMem.cards && rcMem.key === sk ? rcMem.cards : (rcLoad(sk) || {}).cards) || []);
+  let sum = $state.raw(dsumNow(sk));
+  let lst = $state.raw(null); // { title, src }: 기록·종류·연도 사진
+  $effect(() => {
+    let dead = false;
+    axApi("/api/discover/records?scope=" + encodeURIComponent(sk)).then((r) => {
+      rcMem.cards = r.cards; rcMem.key = sk; rcMem.at = Date.now(); rcSave(sk, r);
+      if (!dead) recs = r.cards || [];
+    }, () => {});
+    const stop = dsumFetch(sk, (v) => (sum = v));
+    return () => { dead = true; stop(); };
+  });
+  const KN = { video: "동영상", live: "모션·라이브 포토", pano: "360°", raw: "RAW" };
+  const sq = "scope=" + encodeURIComponent(sk);
+  const nf = (n) => Number(n || 0).toLocaleString("ko-KR");
   const DELAY = 500;
   let q = $state("");
   let sug = $state.raw(null); // null: 아직 안 찾음, { pending, files, folders, regions, error }
@@ -84,11 +98,20 @@
   });
   closeOnBack(() => viewer != null, () => (viewer = null));
   closeOnBack(() => mode != null, () => ((mode = null), (rp = null)));
+  closeOnBack(() => lst != null, () => (lst = null));
   closeOnBack(() => true, () => onClose());
 
+  // 0.87.7 (앱과 같게): 지역 · 태그 · 촬영 정보를 누르면 "← 이름" 화면(태그는 ⋮ 이름 바꾸기 · 태그 지우기)에 사진 격자
+  let ddOpen = $state(false);
+  closeOnBack(() => ddOpen, () => (ddOpen = false));
+  const detailTitle = $derived(lst && !q.trim() ? lst.title : mode ? (mode.kind === "tag" ? "#" + mode.region.name : mode.kind === "exif" ? mode.region.value : mode.region.name) : "");
+  function tagMenu(act) {
+    ddOpen = false;
+    const name = mode.region.name;
+    if (act === "rename") sh.GxFt.renameTag(name, (v) => { tagIdx = null; pick("tag", { ...mode.region, name: v }); });
+    else sh.GxFt.deleteTag(name, () => { tagIdx = null; sum = { ...sum, tags: (sum.tags || []).filter((t) => t.name !== name) }; history.back(); });
+  }
   function pick(kind, region) {
-    recAdd(q);
-    if (kind === "region" && onRegion && onRegion(region)) return;
     mode = { kind, region };
     if (kind === "tag" || kind === "exif") {
       curLive && (curLive.on = false);
@@ -131,6 +154,10 @@
     folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
     search: "M11 4a7 7 0 1 0 0 14 7 7 0 1 0 0-14zM21 21l-4.3-4.3",
     photo: "M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM9 7.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 1 0 0-3zM21 15l-5-5L5 21",
+    map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14",
+    kind: "M12 3 7 11h10zM17.5 14a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 14h7v7H3z",
+    phone: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
+    spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z",
   };
   const none = $derived(sug && !sug.pending && !sug.error && !sug.regions.length && !sug.tags.length && !sug.exif.length && !sug.tags.length && !sug.exif.length && !sug.folders.length && !sug.files.length);
 </script>
@@ -138,74 +165,78 @@
 {#snippet ico(k, s = 22)}<svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={D[k]} /></svg>{/snippet}
 
 <div class="ps-root" role="dialog" aria-label="검색" style={hidden ? "display:none" : undefined}>
-  <div class="ps-bar">
-    <button type="button" class="fx-ib" aria-label="검색 닫기" onclick={() => history.back()}>
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
-    </button>
-    <input bind:this={inp} bind:value={q} type="search" placeholder="지역, 폴더, 사진 이름 검색" aria-label="검색어" enterkeyhint="search" onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+  {#if detailTitle}
+  <div class="ps-top">
+    <button type="button" class="ps-tb" aria-label="뒤로" onclick={() => history.back()}><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7" /></svg></button>
+    <b>{detailTitle}</b>
+    {#if mode && mode.kind === "tag"}<button type="button" class="ps-tb" aria-label="더보기" onclick={() => (ddOpen = true)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01" /></svg></button>{/if}
   </div>
-  <div class="ps-body" class:ps-gm={mode && mode.kind !== "photo" && mode.kind !== "folder" && rp && rp.items.length}>
-    {#if mode}
-      <div class="ps-chip">{@render ico(mode.kind, 16)}<span>{mode.kind === "region" ? mode.region.name : mode.kind === "tag" ? "#" + mode.region.name : mode.kind === "exif" ? mode.region.value : q.trim()}</span></div>
-      {#if mode.kind === "photo"}
-        {#each sug.files as it, ix (it.id)}
-          <div class="fx-sr">
-            <button type="button" class="fx-srmain" onclick={(e) => (recAdd(q), open(sug.files, ix, e))} aria-label={it.name}>
-              <span class="fx-th"><GxIp item={it} size={160} compact={true} /></span>
-              <span class="fx-meta"><b class="fx-name">{it.name}</b><span class="fx-sub">{[it.type === "video" ? "동영상" : "사진", ...(it.path || [])].join(" · ")}</span></span>
-            </button>
-            {#if onFolder}
-              <button type="button" class="fx-go" aria-label="이 파일이 있는 폴더로 이동" onclick={() => onFolder(it.folder_id)}>
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-              </button>
-            {/if}
-          </div>
-        {/each}
-      {:else if mode.kind === "folder"}
-        {#each sug.folders as f (f.id)}
-          <button type="button" class="fx-sr" onclick={() => (recAdd(q), onFolder && onFolder(f.id))}>
-            <span class="fx-ficon">{@render ico("folder", 24)}</span>
-            <span class="fx-meta"><b class="fx-name">{f.name}</b><span class="fx-sub">{["폴더", ...(f.path || [])].join(" · ") + (f.total ? ` · ${Number(f.total.files).toLocaleString("ko-KR")}개` : "")}</span></span>
-          </button>
-        {/each}
-      {:else if rp}
+  {#if ddOpen}<button type="button" class="pt-ddx" aria-label="닫기" onclick={() => (ddOpen = false)}></button><div class="pt-dd ax-dd" role="menu"><button type="button" role="menuitem" onclick={() => tagMenu("rename")}>이름 바꾸기</button><button type="button" role="menuitem" onclick={() => tagMenu("delete")}>태그 지우기</button></div>{/if}
+  {/if}
+  <div class="ps-bar" hidden={!!detailTitle}>
+    <label class="ps-field">
+      <button type="button" class="ps-fb" aria-label="뒤로" onclick={() => history.back()}>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+      <input bind:this={inp} bind:value={q} type="text" placeholder="지역, 폴더, 태그, 사진 검색" aria-label="검색어" enterkeyhint="search" onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+      {#if q}<button type="button" class="ps-fb" aria-label="지우기" onclick={() => ((q = ""), inp && inp.focus())}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>{/if}
+    </label>
+  </div>
+  <div class="ps-body" class:ps-gm={(lst && !q.trim()) || (mode && rp && rp.items.length)}>
+    {#if lst && !q.trim()}
+      <div class="ps-gwrap">{#key lst.src}<GxFavs inline={true} days={true} {tz} topPad={0} src={lst.src} title={lst.title} />{/key}</div>
+    {:else if mode}
+      {#if rp}
         {#if !rp.items.length}
           <p class="ps-note">{rp.busy ? "사진을 찾는 중이에요…" : "사진을 찾지 못했어요"}</p>
         {:else}
-          <div class="ps-gwrap"><GxFavs inline={true} {tz} topPad={0} items0={rp.items} busy0={rp.busy} onMore0={() => rp.live && rp.live.want != null && (rp.live.want += 300)} /></div>
+          <div class="ps-gwrap"><GxFavs inline={true} days={true} {tz} topPad={0} items0={rp.items} busy0={rp.busy} onMore0={() => rp.live && rp.live.want != null && (rp.live.want += 300)} /></div>
           {#if rp.busy}<p class="ps-note">{`${rp.items.length.toLocaleString("ko-KR")}장 · 더 찾는 중…`}</p>{/if}
         {/if}
       {/if}
     {:else if !sug}
-      {#if recent.length}
-        <div class="ps-rh"><span>최근 검색어</span><button type="button" onclick={() => recSave([])}>모두 지우기</button></div>
-        {#each recent as t (t)}
-          <div class="ps-rr"><button type="button" class="ps-rq" onclick={() => (q = t)}>{@render ico("search", 18)}<span>{t}</span></button><button type="button" class="ps-rx" aria-label={t + " 지우기"} onclick={() => recSave(recent.filter((x) => x !== t))}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <button type="button" class="ps-ln" onclick={() => notice("이 기기의 사진은 안드로이드 앱에서 볼 수 있어요")}>{@render ico("phone")}<span><b>이 기기의 사진</b><small>휴대폰에 있는 사진과 아직 올리지 않은 사진</small></span></button>
+      <button type="button" class="ps-ln" onclick={() => notice("개발 중입니다")}>{@render ico("spark")}<span><b>AI에게 물어보기</b></span></button>
+      {#if recs.length}
+        <h3 class="ps-h">기록</h3>
+        <div class="ps-hs">{#each recs as c (c.kind)}<button type="button" class="ps-rc" onclick={() => (lst = { title: c.headline || c.title, src: `/api/discover/records/${encodeURIComponent(c.kind)}/photos?${sq}&` })}>{#if c.cover}<GxIp item={c.cover} size={480} />{/if}<i aria-hidden="true"></i><b>{c.headline || c.title}</b></button>{/each}</div>
+      {/if}
+      {#if sum.home && (sum.home.kinds || []).length}<h3 class="ps-h">종류별</h3>{/if}
+      <button type="button" class="ps-ln" onclick={() => onMap && onMap()}>{@render ico("map")}<span><b>장소</b></span></button>
+      {#each (sum.home && sum.home.kinds) || [] as x (x.k)}
+        <button type="button" class="ps-ln" onclick={() => (lst = { title: KN[x.k] || x.k, src: `/api/discover/items?k=${encodeURIComponent(x.k)}&${sq}&` })}>{@render ico("kind")}<span><b>{KN[x.k] || x.k}</b><small>{nf(x.n) + "장"}</small></span></button>
+      {/each}
+      {#if sum.home && (sum.home.years || []).length}
+        <h3 class="ps-h">연도별</h3>
+        <div class="ps-hs">{#each sum.home.years as x (x.y)}<button type="button" class="ps-yr" onclick={() => (lst = { title: x.y + "년", src: `/api/discover/items?k=y${x.y}&${sq}&` })}><span class="ps-yc">{#if x.cover}<GxIp item={x.cover} size={480} />{/if}</span><b>{x.y + "년"}</b><small>{nf(x.n) + "장"}</small></button>{/each}</div>
+      {/if}
+      {#if (sum.tags || []).length}
+        <h3 class="ps-h">태그</h3>
+        {#each sum.tags as t (t.name)}
+          <button type="button" class="ps-ln" onclick={() => pick("tag", t)}>{@render ico("tag")}<span><b>{t.name}</b><small>{nf(t.count) + "장"}</small></span></button>
         {/each}
-      {:else}
-        <EmptyArt kind="search" text="지역, 폴더, 사진 이름으로 찾아요" />
       {/if}
     {:else if sug.error && !sug.regions.length && !sug.tags.length && !sug.exif.length}
       <EmptyArt kind="search" text="검색하지 못했어요" sub="잠시 뒤 다시 시도해 주세요" />
     {:else if none}
       <EmptyArt kind="search" text={`'${q.trim()}'에 맞는 것이 없어요`} />
     {:else if sug.pending}
-      <p class="ps-note">찾는 중이에요…</p>
+      <p class="ps-note">검색 중…</p>
     {:else}
       {#each sug.regions as r (r.id)}
-        <button type="button" class="ps-sg" onclick={() => pick("region", r)}>{@render ico("region")}<b>{r.name}</b><em>지역</em><small>{`${r.n.toLocaleString("ko-KR")}곳`}</small></button>
+        <button type="button" class="ps-ln" onclick={() => pick("region", r)}>{@render ico("region")}<span><b>{r.name}</b><small>{`지역 · ${nf(r.n)}장`}</small></span></button>
       {/each}
       {#each sug.tags as t (t.name)}
-        <button type="button" class="ps-sg" onclick={() => pick("tag", t)}>{@render ico("tag")}<b>{"#" + t.name}</b><em>태그</em><small>{`${Number(t.count).toLocaleString("ko-KR")}개`}</small></button>
+        <button type="button" class="ps-ln" onclick={() => pick("tag", t)}>{@render ico("tag")}<span><b>{t.name}</b><small>{`태그 · ${nf(t.count)}장`}</small></span></button>
       {/each}
       {#each sug.exif as x (x.kind + x.value)}
-        <button type="button" class="ps-sg" onclick={() => pick("exif", x)}>{@render ico("exif")}<b>{x.value}</b><em>{x.kind === "make" ? "카메라 제조사" : x.kind === "lens" ? "렌즈" : "카메라 바디"}</em><small>{`${Number(x.count).toLocaleString("ko-KR")}장`}</small></button>
+        <button type="button" class="ps-ln" onclick={() => pick("exif", x)}>{@render ico("exif")}<span><b>{x.value}</b><small>{`${{ make: "제조사", model: "기기", lens: "렌즈" }[x.kind] || "촬영 정보"} · ${nf(x.count)}장`}</small></span></button>
       {/each}
-      {#if sug.folders.length}
-        <button type="button" class="ps-sg" onclick={() => pick("folder")}>{@render ico("folder")}<b>{q.trim()}</b><em>폴더 이름</em></button>
-      {/if}
+      {#each sug.folders as f (f.id)}
+        <button type="button" class="ps-ln" onclick={() => onFolder && onFolder(f.id)}>{@render ico("folder")}<span><b>{f.name}</b>{#if (f.path || []).length}<small>{f.path.join(" / ")}</small>{/if}</span></button>
+      {/each}
       {#if sug.files.length}
-        <button type="button" class="ps-sg" onclick={() => pick("photo")}>{@render ico("photo")}<b>{q.trim()}</b><em>사진 이름</em></button>
+        <div class="ps-fg">{#each sug.files as it, ix (it.id)}<button type="button" class="ps-fc" aria-label={it.name} onclick={(e) => open(sug.files, ix, e)}><GxIp item={it} size={480} /></button>{/each}</div>
       {/if}
     {/if}
   </div>
@@ -232,18 +263,160 @@
     gap: 6px;
     padding: 8px 10px;
   }
-  .ps-bar input {
+  /* 0.87.5 (앱과 같게): 연한 남색 입력칸(모서리 10) 안에 ‹ 와 지우기 */
+  .ps-bar {
+    padding: 12px;
+  }
+  .ps-field {
     flex: 1;
     min-width: 0;
-    height: 44px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    border-radius: 10px;
+    background: #ecebf3;
+  }
+  :global(:root[data-theme="dark"]) .ps-field {
+    background: #1d1c30;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme="light"])) .ps-field {
+      background: #1d1c30;
+    }
+  }
+  .ps-field input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
     border: 0;
-    border-radius: 999px;
-    padding: 0 16px;
+    padding: 0 4px;
     font: inherit;
     font-size: 16px;
     color: inherit;
-    background: var(--bx-subtle, #f1f3f5);
+    background: none;
     outline: none;
+  }
+  .ps-fb {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border: 0;
+    background: none;
+    color: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .ps-h {
+    margin: 0;
+    padding: 18px 4px 6px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .ps-hs {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    margin: 0 -12px;
+    padding: 8px 16px;
+    scrollbar-width: none;
+  }
+  .ps-rc {
+    position: relative;
+    flex: none;
+    width: 136px;
+    height: 188px;
+    border: 0;
+    padding: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #ecebf3;
+    cursor: pointer;
+  }
+  .ps-rc :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .ps-rc i {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(transparent 50%, rgba(0, 0, 0, 0.7));
+  }
+  .ps-rc b {
+    position: absolute;
+    left: 16px;
+    right: 12px;
+    bottom: 16px;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: left;
+    line-height: 1.3;
+  }
+  .ps-ln {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    width: calc(100% + 24px);
+    margin: 0 -12px;
+    min-height: 56px;
+    padding: 8px 16px 8px 20px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ps-ln > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ps-ln b {
+    font-size: 16px;
+    font-weight: 400;
+  }
+  .ps-ln small {
+    font-size: 13px;
+    color: var(--bx-t2, #6b7280);
+  }
+  .ps-yr {
+    flex: none;
+    width: 140px;
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ps-yc {
+    display: block;
+    aspect-ratio: 1;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #ecebf3;
+  }
+  .ps-yc :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .ps-yr b {
+    display: block;
+    padding: 6px 6px 0;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .ps-yr small {
+    display: block;
+    padding: 0 6px;
+    font-size: 12px;
+    color: var(--bx-t2, #6b7280);
   }
   .ps-body {
     flex: 1;
@@ -257,136 +430,22 @@
     overflow: hidden;
     padding: 4px 0 0;
   }
-  .ps-body.ps-gm .ps-chip {
-    align-self: flex-start;
-    margin-left: 12px;
-  }
   .ps-gwrap {
     position: relative;
     flex: 1;
     min-height: 0;
   }
-  .ps-rh {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 2px;
-    font-size: 13px;
-    color: var(--bx-t3, #6b7280);
-  }
-  .ps-rh button {
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-  }
-  .ps-rr {
-    display: flex;
-    align-items: center;
-    border-bottom: 1px solid var(--bx-line, #f1f3f5);
-  }
-  .ps-rq {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 13px 2px;
-    border: 0;
-    background: none;
-    color: inherit;
-    font-size: 16px;
-    text-align: left;
-    cursor: pointer;
-  }
-  .ps-rq span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ps-rx {
-    flex: none;
-    width: 40px;
-    height: 40px;
-    border: 0;
-    background: none;
-    color: var(--bx-t3, #6b7280);
-    cursor: pointer;
-  }
-  .ps-sg {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    width: 100%;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-size: 16px;
-    text-align: left;
-    padding: 14px 6px;
-    border-bottom: 1px solid var(--bx-line2, #e5e7eb);
-    cursor: pointer;
-  }
-  .ps-sg :global(svg) {
-    color: var(--bx-t2, #495057);
-    flex: none;
-  }
-  .ps-sg b {
-    font-weight: 500;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ps-sg em {
-    flex: none;
-    font-style: normal;
-    font-size: 11px;
-    color: var(--bx-t3, #868e96);
-    background: var(--bx-subtle, #f1f3f5);
-    border-radius: 999px;
-    padding: 2px 8px;
-  }
-  .ps-sg small {
-    flex: none;
-    min-width: 3.2em;
-    text-align: right;
-    color: var(--bx-t3, #868e96);
-    font-size: 12px;
-  }
-  .ps-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin: 4px 0 10px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    background: var(--bx-subtle, #f1f3f5);
-    font-size: 14px;
-  }
+  .ps-top { flex: none; display: flex; align-items: center; gap: 8px; height: 56px; padding: env(safe-area-inset-top) 4px 0; box-sizing: content-box; }
+  .ps-top b { flex: 1; min-width: 0; font-size: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ps-tb { flex: none; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border: 0; background: none; color: inherit; cursor: pointer; }
+  .ps-bar[hidden] { display: none; }
+  .ps-fg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin: 8px -12px 0; }
+  .ps-fc { position: relative; aspect-ratio: 1; padding: 0; border: 0; background: var(--bx-subtle); overflow: hidden; cursor: pointer; }
+  .ps-fc :global(img) { width: 100%; height: 100%; object-fit: cover; }
   .ps-note {
     color: var(--bx-t3, #868e96);
     font-size: 13px;
     text-align: center;
     margin: 16px 0;
-  }
-  .ps-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 2px;
-    margin: 0 -12px;
-  }
-  .ps-cell {
-    position: relative;
-    display: block;
-    aspect-ratio: 1;
-    border: 0;
-    padding: 0;
-    overflow: hidden;
-    background: var(--bx-line, #e5e7eb);
-    cursor: pointer;
   }
 </style>

@@ -8,8 +8,8 @@
   import InfoSheet from "./InfoSheet.svelte";
   import MediaPane from "./MediaPane.svelte";
   import { apiFetch } from "../lib/core/net.js";
-  import { gxAb, gxXm, previewUrl } from "../lib/core/media.js";
-  import { dateTimeText, BXI, BX_SKIP, BX_CHROME } from "../lib/core/info.js";
+  import { gxAb, gxXm, previewUrl, groupKey, groupLabel } from "../lib/core/media.js";
+  import { BXI, BX_SKIP, BX_CHROME } from "../lib/core/info.js";
   import { gxFavS, gxFavLoad, gxFavToggle } from "../lib/core/backstack.js";
   import { gxNbOk } from "../lib/core/session.js";
   import { closeOnBack, watch } from "../lib/hooks.svelte.js";
@@ -44,7 +44,9 @@
   const VH = typeof CSS !== "undefined" && CSS.supports && CSS.supports("height", "1dvh") ? "dvh" : "vh";
   const ic = new Map();
   let tick = $state(0);
-  let ui = $state(false),
+  // 0.87.2: 앱처럼 열 때 위·아래 막대를 보이고, 손가락으로 끄는 동안(fing)에는 숨긴다
+  let fing = $state(false);
+  let ui = $state(true),
     sheet = $state(false),
     tall = $state(false),
     mpl = $state(null),
@@ -288,6 +290,21 @@
     document.querySelectorAll(".gx-vacant").forEach((x) => x.classList.remove("gx-vacant"));
   });
   // 0.64.0: 전환이 끝났는지는 transitionend 로 판단하고(안전 타이머는 따로), 전환 중에 들어온 스와이프는 하나를 기억해 두었다가 이어서 한다.
+  // 0.87.2: 앱처럼 사진 사이 14px, 넘기는 동안 옆 사진은 조금 작고(90%) 옅게 보였다가 자리를 잡는다
+  const GAP = 14;
+  function pg(dx, ms) {
+    const t = tk;
+    if (!t) return;
+    const w = window.innerWidth + GAP;
+    for (const e of t.children) {
+      const k = +e.dataset.k;
+      if (Number.isNaN(k)) continue;
+      const dd = Math.min(1, Math.abs(k + dx / w));
+      e.style.transition = ms ? `scale ${ms}ms cubic-bezier(.2,.8,.2,1),opacity ${ms}ms cubic-bezier(.2,.8,.2,1)` : "none";
+      e.style.scale = String(1 - 0.1 * dd);
+      e.style.opacity = String(1 - 0.45 * dd);
+    }
+  }
   function go(dir) {
     if (dir > 0 ? !p : !m) return;
     if (an) {
@@ -309,13 +326,14 @@
     const onEnd = (ev) => ev.target === t && ev.propertyName === "transform" && done();
     if (reduced()) {
       t.style.transition = "none";
-      t.style.transform = `translateX(${-dir * window.innerWidth}px)`;
+      t.style.transform = `translateX(${-dir * (window.innerWidth + GAP)}px)`;
       goT = setTimeout(done, 0);
       return;
     }
     t.addEventListener("transitionend", onEnd);
     t.style.transition = "transform .28s cubic-bezier(.2,.8,.2,1)";
-    t.style.transform = `translateX(${-dir * window.innerWidth}px)`;
+    t.style.transform = `translateX(${-dir * (window.innerWidth + GAP)}px)`;
+    pg(-dir * (window.innerWidth + GAP), 280);
     goT = setTimeout(done, 340);
   }
   // 0.64.0: 화면 크기·방향·폴더블 접힘/펼침이 바뀌면 확대 상태의 이동량을 새 크기에 맞게 다시 눌러 준다
@@ -702,10 +720,13 @@
         ((dx > 0 && !m) || (dx < 0 && !p)) && (dx *= 0.3);
         t.style.transition = "none";
         t.style.transform = `translateX(${dx}px)`;
+        pg(dx);
+        fing = true;
       }
     } else if (c.mode === "d" && sheet) {
       sheetDrag(1 - Math.max(0, c.dy) / (window.innerHeight * 0.6));
     } else if (c.mode === "d" && !sheet) {
+      fing = true;
       if (!ds) beginDismiss();
       const D = ds,
         e2 = fr;
@@ -725,6 +746,7 @@
     if (lpOn) lpOn = false;
   }
   function te(e) {
+    fing = false;
     if (e.touches.length === 0) act(450);
     if (lpOn) {
       e.cancelable && e.preventDefault();
@@ -816,15 +838,17 @@
       if (far && (c.dx < 0 ? p : m)) go(c.dx < 0 ? 1 : -1);
       else {
         const t = tk;
-        t && ((t.style.transition = "transform .3s cubic-bezier(.175,.885,.32,1.15)"), (t.style.transform = "translateX(0)"));
+        t && ((t.style.transition = "transform .3s cubic-bezier(.175,.885,.32,1.15)"), (t.style.transform = "translateX(0)"), pg(0, 300));
       }
     }
   }
   let ztTm = 0;
 
-  const chrome = $derived(ui && !sheet);
+  const chrome = $derived(ui && !sheet && !fing);
   const cur = $derived(d ? icGet(d.id) || {} : {});
-  const title = $derived(d ? dateTimeText(cur.taken_at || d.taken_at, l).split(" ").slice(0, 3).join(" ") : "");
+  // 0.87.2: 앱처럼 "12월 28일 (월)" (다른 해는 앞에 연도)
+  const title = $derived(d && (cur.taken_at || d.taken_at) ? groupLabel(groupKey(cur.taken_at || d.taken_at, l, "day"), "day") : "");
+  let favGo = $state(null);   // 0.87.2: 방금 켠 사진의 하트만 차오르는 효과
   const panes = $derived([u - 1, u, u + 1].filter((k) => i[k]).map((k) => ({ k, it: i[k] })));
   const refIf = (on, set) => (el) => {
     if (!on) return;
@@ -851,6 +875,7 @@
     ontouchmove={tmv}
     ontouchend={te}
     ontouchcancel={() => {
+      fing = false;
       lpEnd();
       // 시트 높이를 끄는 중에 터치가 끊기면(동영상 컨트롤·시스템 제스처) 그대로 두면 그 시트가 스크롤 안 되는 채로 남았다
       const c = tc;
@@ -900,7 +925,7 @@
     <div bind:this={bg} class="bx-bg"></div>
     <div bind:this={tk} class="bx-track">
       {#each panes as P (P.it.id)}
-        <div class="bx-pane{P.k === u ? ' bx-cur' : ''}" style:transform="translateX({(P.k - u) * 100}%)">
+        <div class="bx-pane{P.k === u ? ' bx-cur' : ''}" data-k={P.k - u} style:transform="translateX(calc({(P.k - u) * 100}% + {(P.k - u) * GAP}px))">
           <div class="bx-frame{sheet ? ' bx-frame-up' : ''}" {@attach refIf(P.k === u, (el, old) => (el ? (fr = el) : fr === old && (fr = null)))}>
             <div class="bx-zm" {@attach refIf(P.k === u, (el, old) => (el ? (zr = el) : zr === old && (zr = null)))}>
               <MediaPane
@@ -941,7 +966,7 @@
       {#if p}<button type="button" class="bx-pc bx-pc-r" aria-label="다음 사진" onclick={(e) => (e.stopPropagation(), go(1))}><Icon b="chev" size={26} w={2} /></button>{/if}
     {/if}
     <header class="bx-top{chrome ? ' bx-show' : ''}">
-      <button type="button" onclick={f} aria-label="뒤로" class="bx-ib"><Icon b="chev" size={24} w={1.8} /></button>
+      <button type="button" onclick={f} aria-label="뒤로" class="bx-ib"><Icon d="M19 12H5M12 19l-7-7 7-7" size={24} w={1.8} /></button>
       <span class="bx-top-t">{title}</span>
       <div class="bx-top-r">
         {#if fsOk}
@@ -980,12 +1005,16 @@
           aria-pressed={fav}
           class="bx-ib{fav ? ' bx-fav' : ''}"
           onclick={() => {
+            const was = id;
             gxFavToggle(id)
-              .then((on) => say(on ? "즐겨찾기에 추가했어요" : "즐겨찾기에서 해제했어요"))
+              .then((on) => (favGo = on ? was : null, say(on ? "즐겨찾기에 추가했어요" : "즐겨찾기에서 해제했어요")))
               .catch(() => say("즐겨찾기를 바꾸지 못했어요"));
           }}
         >
-          <svg viewBox="0 0 24 24" width="22" height="22" fill={fav ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d={BXI.heart} /></svg>
+          <span class="bx-heart{fav ? ' bx-heart-on' : ''}{fav && favGo === id ? ' bx-heart-go' : ''}" aria-hidden="true"
+            ><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d={BXI.heart} /></svg
+            ><svg class="bx-heart-f" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d={BXI.heart} /></svg
+          ></span>
         </button>
         <button
           type="button"

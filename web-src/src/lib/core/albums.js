@@ -28,7 +28,7 @@ export const AX_ICON = {
   users:
     "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20a7 7 0 0 1 14 0M16 4.2a3.5 3.5 0 0 1 0 6.6M18 14.5a7 7 0 0 1 4 5.5",
   check: "M5 12l5 5 9-10",
-  back: "M15 18l-6-6 6-6",
+  back: "M19 12H5M12 19l-7-7 7-7",
   folder:
     "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   x: "M6 6l12 12M18 6L6 18",
@@ -180,10 +180,10 @@ export const axBk = { e: null, t: 0, r: null };
 export function axScrubLabel(bodyR, itemsR, tz) {
   return () => {
     const el = bodyR.current,
-      g = el && el.querySelector(".fx-files"),
+      g = el && el.querySelectorAll(".fx-files>*"),
       it = itemsR.current;
     if (!g || !it || !it.length) return "";
-    const ix = gxScrubIndex(g.children, el.getBoundingClientRect().top + 4);
+    const ix = gxScrubIndex(g, el.getBoundingClientRect().top + 4);
     const f = it[Math.max(0, Math.min(ix, it.length - 1))];
     return gxScrubMonth(f && f.taken_at, tz);
   };

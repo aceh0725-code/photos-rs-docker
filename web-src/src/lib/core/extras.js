@@ -214,7 +214,7 @@ export function install() {
     return p;
   };
   function mountLogin() {
-    var pw = D.querySelector('input[type="password"]');
+    var pw = D.querySelector('.lg-form input[type="password"]');
     var form = pw && pw.closest("form");
     if (!form) return;
     var box = form.querySelector(".rs-login");

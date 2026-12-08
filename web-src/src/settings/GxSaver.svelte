@@ -9,16 +9,21 @@
   import { gxReg } from "../lib/core/registry.js";
   import { closeOnBack } from "../lib/hooks.svelte.js";
   import Viewer from "../viewer/Viewer.svelte";
+  import GxIp from "../ui/Thumb.svelte";
 
   let { tz } = $props();
 
   const fb = (n) => (n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB");
   const num = (n) => (n || 0).toLocaleString("ko-KR");
-  const TABS = [
-    ["dup", "중복 의심"],
-    ["big", "큰 파일"],
-    ["raw", "RAW"],
+  // 0.87.7 (앱과 같게): 위에 정리 거리 네 칸 카드(크게 보이는 숫자 = 지우면 비는 용량), 아래에 같은 크기 칸의 사진 격자.
+  //   같은 사진·연속 촬영은 묶음마다 머리 줄. 누르면 크게 보기, 길게 누르면 고르기 시작(고르는 동안은 눌러서 고르기)
+  const CARDS = [
+    ["dup", "같은 사진", "M8 8h11v13H8zM5 16V3h11", "정리하면 비는 용량", "크기·촬영 시각·가로세로가 같은 사진 묶음이에요. 묶음마다 한 장만 남기고 지우면 돼요."],
+    ["near", "연속 촬영", "M3 5v14M6 5v14M9 5h12v14H9zM11 16l3-4 2 2 2-3 2 5", "정리하면 비는 용량", '같은 카메라로 2초 안에 이어 찍은 사진이에요. 직접 보고 남길 사진에서 "이것만 남기기"를 누르세요.'],
+    ["big", "큰 파일", "M3 7h18v13H3zM3 7l3-4M9 7l3-4M15 7l3-4", "", "50MB 이상인 파일이에요. 필요 없는 긴 동영상부터 보세요."],
+    ["raw", "RAW", "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 3l3 7M21 12l-7 2M12 21l-3-7M3 12l7-2", "DNG 원본", "카메라 원본(DNG)이에요. 같은 사진의 JPEG 가 있으면 지워도 돼요."],
   ];
+  const card = $derived(CARDS.find((c) => c[0] === tab));
 
   let sum = $state.raw(null);
   let err = $state(false);
@@ -95,6 +100,40 @@
     if (!sel.size) open = false;
   });
 
+  let selMode = $state(false);
+  $effect(() => {
+    if (!sel.size) selMode = false;
+  });
+  closeOnBack(() => selMode, () => ((sel = new Set()), (selMode = false)));
+  // 길게 누르기: 0.48초. 움직이면 취소. 길게 누른 뒤 따라오는 click 은 무시
+  let lpT = 0, lpX = 0, lpY = 0, lpAt = 0;
+  const lpStop = () => (clearTimeout(lpT), (lpT = 0));
+  function lpDown(e, x) {
+    lpX = e.clientX;
+    lpY = e.clientY;
+    lpStop();
+    lpT = setTimeout(() => {
+      lpT = 0;
+      lpAt = Date.now();
+      selMode = true;
+      sel.has(x.id) || flip(x.id);
+    }, 480);
+  }
+  function lpMove(e) {
+    lpT && (Math.abs(e.clientX - lpX) > 8 || Math.abs(e.clientY - lpY) > 8) && lpStop();
+  }
+  function tap(x) {
+    if (Date.now() - lpAt < 700) return;
+    selMode ? flip(x.id) : show(x);
+  }
+  // 머리 줄의 동그라미: 그 묶음에서 첫 장만 남기고 고른다 (다시 누르면 그 묶음 고르기 해제)
+  function pickGroup(g) {
+    const s = new Set(sel), all = g.slice(1).every((x) => s.has(x.id));
+    g.forEach((x) => s.delete(x.id));
+    if (!all) g.slice(1).forEach((x) => s.add(x.id));
+    sel = s;
+    selMode = s.size > 0;
+  }
   function flip(id) {
     if (!sel.has(id) && locked.has(id)) return;
     const s = new Set(sel);
@@ -106,6 +145,7 @@
     const s = new Set();
     for (const g of groups) g.slice(1).forEach((x) => s.add(x.id));
     sel = s;
+    selMode = s.size > 0;
   }
   function show(x) {
     const ix = items.indexOf(x);
@@ -124,34 +164,28 @@
   }
 </script>
 
-<div class="gs-sec"><span>저장공간 절약</span></div>
-<div class="gs-hint">색인된 정보(크기·촬영 시각·이름)로만 찾아요. 파일 내용을 비교하지 않아서 "중복 의심"이에요. 고른 사진만 지우고, 지우기 전에 권한을 다시 확인해요.</div>
-<div class="gs-seg sv-seg" style="--n:3" role="group">
-  {#each TABS as [k, l] (k)}<button type="button" class={"gs-segb" + (tab === k || (k === "dup" && tab === "near") ? " on" : "")} aria-pressed={tab === k || (k === "dup" && tab === "near")} onclick={() => go(k)}>{l}{#if sum}<small class="sv-n">{num(sum[k].files)}</small>{/if}</button>{/each}
+<div class="svc-cards">
+  {#each CARDS as c (c[0])}{@const x = sum && sum[c[0]]}<button type="button" class={"svc-card" + (tab === c[0] ? " on" : "")} aria-pressed={tab === c[0]} onclick={() => go(c[0])}>
+      <span class="svc-ct"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={c[2]} /></svg>{c[1]}</span>
+      <b class="svc-cb">{!sum ? "…" : !x || !x.files ? "없음" : fb(x.bytes || 0)}</b>
+      <small>{c[0] === "big" ? (sum ? fb(sum.big_min) + " 이상" : "50MB 이상") : c[3]}</small>
+      {#if x && x.files}<small>{(c[0] === "dup" || c[0] === "near" ? num(x.groups) + "묶음 · " : "") + num(x.files) + "장"}</small>{/if}
+    </button>{/each}
 </div>
-{#if grouped}<div class="gs-seg sv-seg" style="--n:2" role="group" aria-label="묶는 방법">
-    {#each [["dup", "같은 사진"], ["near", "연속 촬영"]] as [k, l] (k)}<button type="button" class={"gs-segb" + (tab === k ? " on" : "")} aria-pressed={tab === k} onclick={() => go(k)}>{l}{#if sum}<small class="sv-n">{num(sum[k].files)}</small>{/if}</button>{/each}
-  </div>{/if}
-{#if tab === "near"}<div class="gs-hint">같은 폴더에서 같은 카메라로 2초 안에 이어 찍은 사진을 묶어요. 비슷한지는 직접 보고, 남길 사진에서 "이것만 남기기"를 누르세요.</div>{/if}
-{#if sum}<div class="sv-sum">
-    {#if tab === "near"}{#if sum.near.groups}{`연속 촬영 묶음 ${num(sum.near.groups)}개 · ${num(sum.near.files)}장`}{:else}연속으로 찍은 사진이 없어요{/if}
-    {:else if tab === "dup"}{#if sum.dup.groups}{`비슷한 묶음 ${num(sum.dup.groups)}개 · 한 장씩만 남기면 약 ${fb(sum.dup.bytes)} 아껴요`}{:else}중복으로 보이는 사진이 없어요{/if}
-    {:else if tab === "big"}{`${fb(sum.big_min)} 이상 ${num(sum.big.files)}개 · 모두 ${fb(sum.big.bytes)}`}
-    {:else}{`DNG ${num(sum.raw.files)}개 · 모두 ${fb(sum.raw.bytes)}`}{/if}
-  </div>{/if}
-{#if tab === "raw"}<div class="gs-hint">이 앱은 RAW 중 DNG만 색인해요. CR2·NEF·ARW 같은 다른 RAW 파일은 목록에 나오지 않아요.</div>{/if}
-{#if tab === "dup" && groups.length}<div class="sv-tools"><button type="button" class="ft-btn" onclick={keepOne}>묶음마다 한 장만 남기고 고르기</button>{#if sel.size}<button type="button" class="ft-btn" onclick={() => (sel = new Set())}>고르기 취소</button>{/if}</div>{/if}
+<div class="svc-how">
+  <p>{card[4]}</p>
+  {#if grouped && groups.length}<button type="button" class="svc-keep" onclick={keepOne}>묶음마다 한 장만 남기고 모두 고르기</button>{/if}
+  <small>길게 눌러 골라 지워요. 서버가 모두 확인한 뒤에만 지워요.</small>
+</div>
 
 {#if err && !items.length}<div class="gs-note">불러오지 못했어요</div>
 {:else if busy && !items.length}<div class="gs-note">찾는 중</div>
 {:else if !items.length}<div class="gs-note">해당하는 사진이 없어요</div>
 {:else if grouped}
-  {#each groups as g (g[0].group)}<div class="sv-grp">
-      <div class="sv-gh">{tab === "near" ? `${g.length}장` : `${g.length}장 · 한 장 ${fb(g[0].size || 0)}`}{#if g.every((x) => sel.has(x.id) || locked.has(x.id)) && g.some((x) => locked.has(x.id))}{" · 한 장은 남겨요"}{/if}</div>
-      <div class="sv-list">{#each g as x, i (x.id)}{@render row(x, tab === "dup" && i === 0)}{#if tab === "near"}<button type="button" class="ft-btn sv-keep" onclick={() => keepThis(x)}>이것만 남기기</button>{/if}{/each}</div>
-    </div>{/each}
+  {#each groups as g (g[0].group)}{@const gOn = g.slice(1).every((x) => sel.has(x.id))}<div class="svc-gh"><b>{`${tab === "near" ? "연속 촬영" : "같은 사진"} ${g.length}장 · ${fb(g.reduce((a, x) => a + (x.size || 0), 0))}`}</b><button type="button" class={"svc-gc" + (gOn ? " on" : "")} aria-pressed={gOn} aria-label="이 묶음에서 한 장만 남기고 고르기" onclick={() => pickGroup(g)}></button></div>
+    <div class="svc-grid">{#each g as x (x.id)}{@render cell(x)}{/each}</div>{/each}
 {:else}
-  <div class="sv-list">{#each items as x (x.id)}{@render row(x, false)}{/each}</div>
+  <div class="svc-grid">{#each items as x (x.id)}{@render cell(x)}{/each}</div>
 {/if}
 {#if more}<button type="button" class="ft-btn sv-more" disabled={busy} onclick={() => load(false)}>{busy ? "불러오는 중…" : "더 보기"}</button>{/if}
 
@@ -163,16 +197,43 @@
     <div class="sv-bar-r">
       <button type="button" class="sv-exp" aria-expanded={open} aria-label={open ? "고른 사진 목록 내리기" : "고른 사진 목록 올리기"} onclick={() => (open = !open)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={open ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6"} /></svg></button>
       <span class="sv-bar-t">{`${num(sel.size)}장 · ${fb(selBytes)}`}</span>
+      {#if grouped && picked.length === 1 && picked[0].group > 0}<button type="button" class="ft-btn" onclick={() => keepThis(picked[0])}>이것만 남기기</button>{/if}
       <button type="button" class="ft-btn ft-danger" onclick={del}>삭제</button>
     </div>
   </div>{/if}
 
 {#if viewer && items[viewer.index]}<Viewer {items} index={viewer.index} timeZone={tz} onIndexChange={(i) => (viewer = { index: i })} onClose={() => (viewer = null)} />{/if}
 
-{#snippet row(x, first)}<div class={"sv-r" + (sel.has(x.id) ? " on" : "")}>
-    <button type="button" class="sv-rb" onclick={() => show(x)}>
-      <span class="sv-th"><img src={thumbUrl(x.id, 480)} alt="" loading="lazy" decoding="async" draggable="false" />{#if x.type === "video"}<i class="sv-vid" aria-hidden="true"></i>{/if}</span>
-      <span class="sv-tx"><span class="sv-nm">{x.name}</span><span class="sv-wh">{x.where}</span><span class="sv-meta"><b class="sv-sz">{fb(x.size || 0)}</b>{#if first}<em class="sv-old">먼저 들어온 것</em>{/if}</span></span>
-    </button>
-    <button type="button" class={"sv-ck" + (locked.has(x.id) ? " sv-lock" : "")} aria-pressed={sel.has(x.id)} aria-disabled={locked.has(x.id)} disabled={locked.has(x.id)} aria-label={locked.has(x.id) ? `${x.name}: 한 장은 남겨야 해서 고를 수 없어요` : `${x.name} 고르기`} title={locked.has(x.id) ? "한 장은 남겨야 해요" : null} onclick={() => flip(x.id)}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg></button>
-  </div>{/snippet}
+{#snippet cell(x)}<button type="button" class={"svc-c" + (sel.has(x.id) ? " on" : "") + (locked.has(x.id) && selMode ? " lock" : "")} aria-pressed={selMode ? sel.has(x.id) : undefined} aria-label={x.name} onclick={() => tap(x)} onpointerdown={(e) => lpDown(e, x)} onpointermove={lpMove} onpointerup={lpStop} onpointercancel={lpStop} onpointerleave={lpStop} oncontextmenu={(e) => e.preventDefault()}>
+    <GxIp item={x} size={480} />
+    <span class="svc-sz">{fb(x.size || 0)}</span>
+    {#if selMode}<i class="svc-ck" aria-hidden="true"></i>{/if}
+  </button>{/snippet}
+
+<style>
+  .svc-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+  .svc-card { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 16px; border: 0; border-radius: 12px; background: #ecebf3; color: var(--bx-t1); text-align: left; font: inherit; cursor: pointer; }
+  .svc-card.on { background: #e2e0fa; }
+  .svc-ct { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--bx-t1); }
+  .svc-ct svg { color: var(--bx-t2); }
+  .svc-cb { font-size: 22px; font-weight: 400; }
+  .svc-card small { font-size: 12px; color: var(--bx-t2); }
+  .svc-how { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 4px 12px; }
+  .svc-how p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--bx-t1); }
+  .svc-how small { font-size: 12px; color: var(--bx-t2); }
+  .svc-keep { height: 40px; padding: 0 24px; border: 0; border-radius: 20px; background: #e2e0fa; color: var(--bx-t1); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .svc-gh { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 4px; }
+  .svc-gh b { font-size: 15px; font-weight: 600; }
+  .svc-gc { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--bx-t2); background: none; cursor: pointer; }
+  .svc-gc.on { border-color: var(--bx-blue); background: var(--bx-blue); box-shadow: inset 0 0 0 3px var(--bx-surface, #fff); }
+  .svc-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin: 0 -16px 8px; }
+  .svc-c { position: relative; display: block; aspect-ratio: 1; padding: 0; border: 0; overflow: hidden; background: var(--bx-line); cursor: pointer; -webkit-touch-callout: none; user-select: none; }
+  .svc-c.on :global(img) { opacity: 0.7; }
+  .svc-sz { position: absolute; right: 6px; bottom: 6px; padding: 2px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 12px; }
+  .svc-ck { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, 0.3); }
+  .svc-c.on .svc-ck { background: var(--bx-blue); }
+  .svc-c.lock .svc-ck { opacity: 0.35; }
+  @media (prefers-color-scheme: dark) { :global(:root:not([data-theme="light"])) .svc-card, :global(:root:not([data-theme="light"])) .svc-keep { background: #1d1c30; } :global(:root:not([data-theme="light"])) .svc-card.on { background: #2b2950; } }
+  :global(:root[data-theme="dark"]) .svc-card, :global(:root[data-theme="dark"]) .svc-keep { background: #1d1c30; }
+  :global(:root[data-theme="dark"]) .svc-card.on { background: #2b2950; }
+</style>

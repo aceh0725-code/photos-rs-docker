@@ -11,7 +11,7 @@
   import { viewerReturn } from "../lib/viewer-return.js";
   import GxScrub from "../ui/GxScrub.svelte";
   import EmptyArt from "../ui/EmptyArt.svelte";
-let { tz, onClose, inline, src, title, empty, topPad = 0, items0, busy0 = false, onMore0 } = $props();
+let { tz, onClose, inline, src, title, empty, topPad = 0, items0, busy0 = false, onMore0, days = false } = $props();
 // 0.62.8: 검색의 지역·태그·촬영기기 결과처럼 이미 받아 둔 목록도 이 공통 격자로 그린다 (items0)
 const own = $derived(items0 !== undefined);
 const _favT = gxUseFav();
@@ -125,7 +125,7 @@ const C_jp = jp;
     {@attach attachRef(sc2)}
     class="rc-scroll"
     data-fx-body="1">{#if !noHead}<div
-      class="fv-head"><b>{text(title || "즐겨찾기")}</b><span>{#if total != null}{`${(total || 0).toLocaleString("ko-KR")}장`}{/if}</span></div>{/if}{#if noHead}<div style:height="{6 + topPad}px" aria-hidden="true"></div>{/if}{#if width > 0 && items.length}<GxGrid {items} {tz} {width} scrollRef={sc2} apiRef={api} onOpen={open} onMore={() => (own ? onMore0 && onMore0() : more(false))} flat={true} lead={noHead ? 6 + topPad : 64} />{/if}{#if !items.length && next === null && !err}<EmptyArt kind={src ? (title === "최근 추가" ? "new" : "tag") : "fav"} text={src ? (title === "최근 추가" ? "최근 추가된 사진이 없어요" : "이 태그가 붙은 사진이 없어요") : "즐겨찾기한 사진이 없어요"} />{/if}{#if !items.length && next === void 0}<div
+      class="fv-head"><b>{text(title || "즐겨찾기")}</b><span>{#if total != null}{`${(total || 0).toLocaleString("ko-KR")}장`}{/if}</span></div>{/if}{#if noHead}<div style:height="{6 + topPad}px" aria-hidden="true"></div>{/if}{#if width > 0 && items.length}<GxGrid {items} {tz} {width} scrollRef={sc2} apiRef={api} onOpen={open} onMore={() => (own ? onMore0 && onMore0() : more(false))} flat={!days} lead={noHead ? 6 + topPad : 64} />{/if}{#if !items.length && next === null && !err}<EmptyArt kind={src ? (title === "최근 추가" ? "new" : "tag") : "fav"} text={src ? (title === "최근 추가" ? "최근 추가된 사진이 없어요" : "이 태그가 붙은 사진이 없어요") : "즐겨찾기한 사진이 없어요"} />{/if}{#if !items.length && next === void 0}<div
       class="rc-skel"
       aria-busy="true">{#each Array.from({ length: 12 }) as _, i (i)}<i></i>{/each}</div>{/if}{#if err}<p
       class="ax-note"
@@ -145,4 +145,4 @@ const C_jp = jp;
       stroke-linecap="round"
       stroke-linejoin="round"
       aria-hidden="true"><path
-        d="M15 5l-7 7 7 7"></path></svg></button>{/if}{#if view != null && items[view]}<C_jp {items} index={view} timeZone={tz} onIndexChange={setView} onClose={closeView} />{/if}</div>
+        d="M19 12H5M12 19l-7-7 7-7"></path></svg></button>{/if}{#if view != null && items[view]}<C_jp {items} index={view} timeZone={tz} onIndexChange={setView} onClose={closeView} />{/if}</div>

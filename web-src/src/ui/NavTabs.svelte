@@ -48,7 +48,7 @@
   });
 </script>
 
-<nav class="gx-nav{hide ? ' gx-nav-hide' : ''}" aria-label="하단 메뉴">
+<nav class="gx-nav{hide || bar.title ? ' gx-nav-hide' : ''}" aria-label="하단 메뉴">
   {#each gxTabs as t (t.label)}
     {@const on = onpick ? t.label === cur : t.on}
     <button type="button" class="gx-tab {on ? 'gx-tab-on' : ''}" aria-current={onpick && on ? "page" : undefined} onclick={() => onpick && onpick(t, on)}>

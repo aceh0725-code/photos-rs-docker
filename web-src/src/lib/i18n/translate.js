@@ -1,8 +1,8 @@
 // 화면 글자 번역기. public/assets/i18n-p35.js 의 뒷부분을 옮긴 것이다. 동작은 같다.
 // 사전 데이터는 web-src/data/i18n-dict.json 으로 나눴다 (D: 문장 사전, PH: 조각 사전). 값은 [English, 简体中文, 日本語] 순서다.
 import { sh } from "../core/shared.js";
-export function run(dict, lang, IDX) {
-  var D = dict.D;
+export function run(dict, lang, IDX, gal) {
+  var D = dict.D, GD = (gal && gal.D) || {}, GR = ((gal && gal.R) || []).map(function (r) { return [new RegExp("^(?:" + r[0] + ")$", "s"), r]; });
   var LOC = { en: "en-US", zh: "zh-CN", ja: "ja-JP" }[lang];
   var MON = function (m, d, y, wd) { var o = { month: "short", day: "numeric", timeZone: "UTC" }; if (y) o.year = "numeric"; if (wd) o.weekday = "short"; return new Intl.DateTimeFormat(LOC, o).format(new Date(Date.UTC(y || 2001, m - 1, d))); };
   var MONY = function (y, m) { return new Intl.DateTimeFormat(LOC, { year: "numeric", month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1))); };
@@ -12,6 +12,7 @@ export function run(dict, lang, IDX) {
     [/^한 번에 (\d+)장까지 공유할 수 있어요\.$/, function (m) { return T("You can share up to " + m[1] + " photos at once.", "一次最多可分享 " + m[1] + " 张。", "一度に共有できるのは " + m[1] + " 枚までです。"); }],
     [/^한 번에 최대 (\d+)장까지 선택돼요$/, function (m) { return T("Up to " + m[1] + " photos can be selected at once", "一次最多可选择 " + m[1] + " 张", "一度に最大 " + m[1] + " 枚まで選択できます"); }],
     [/^(\d{4})년 (\d{1,2})월 (\d{1,2})일 ([월화수목금토일])요일$/, function (m) { return MON(+m[2], +m[3], +m[1], m[4]); }],
+    [/^(?:(\d{4})년 )?(\d{1,2})월 (\d{1,2})일 \(([월화수목금토일])\)$/, function (m) { var y = +m[1] || new Date().getFullYear(), o = { month: "short", day: "numeric", weekday: "short", timeZone: "UTC" }; if (m[1]) o.year = "numeric"; return new Intl.DateTimeFormat(LOC, o).format(new Date(Date.UTC(y, +m[2] - 1, +m[3]))); }],   // 0.87.1: 타임라인 날짜 줄
     [/^(오전|오후) (\d{1,2}):(\d{2})$/, function (m) { var h = +m[2] % 12 + (m[1] === "오후" ? 12 : 0); return new Intl.DateTimeFormat(LOC, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(2001, 0, 1, h, +m[3]))); }],
     [/^새 사진 (\d+)장$/, function (m) { return T(m[1] + (m[1] === "1" ? " new photo" : " new photos"), m[1] + " 张新照片", "新しい写真 " + m[1] + " 枚"); }],
     [/^([\d,]+)장 선택됨$/, function (m) { return T(m[1] + " selected", "已选 " + m[1] + " 张", m[1] + " 枚選択中"); }],
@@ -77,10 +78,13 @@ export function run(dict, lang, IDX) {
   var SKIP = ".fx-name,.fx-path,.ax-ttl b,[data-nt],script,style,textarea,input";
   function tr(s) {
     var t = s.trim(); if (!t || !/[가-힣]/.test(t)) return s;
-    var m = D[t]; if (m && m[IDX]) return s.replace(t, m[IDX]);
+    var m = GD[t] || D[t]; if (m && m[IDX]) return s.replace(t, m[IDX]);   // 앱처럼 앱 전용 사전이 먼저
     if (t.indexOf(" · ") > 0) { var parts = t.split(" · "), out = [], ch = false; for (var i = 0; i < parts.length; i++) { var q = tr(parts[i]); if (q !== parts[i]) ch = true; out.push(q); } if (ch) return s.replace(t, out.join(" · ")); }
     if (t.indexOf(" ~ ") > 0) { var p2 = t.split(" ~ "), o2 = p2.map(tr); if (o2.join() !== p2.join()) return s.replace(t, o2.join(" ~ ")); }
     for (var k = 0; k < R.length; k++) { var r = R[k][0].exec(t); if (r) return s.replace(t, R[k][1](r)); }
+    var half = null;   // 한글이 남는 번역은 더 맞는 규칙이 뒤에 있을 수 있어 미뤄 둔다
+    for (var g = 0; g < GR.length; g++) { var gm = GR[g][0].exec(t); if (!gm) continue; var go = GR[g][1][IDX + 1].replace(/\$(\d)/g, function (_, d) { return tr(gm[+d] || ""); }); if (!/[가-힣]/.test(go)) return s.replace(t, go); half = half || go; }
+    if (half) return s.replace(t, half);
     var f = fb(t); if (f) return s.replace(t, f);
     return s;
   }
