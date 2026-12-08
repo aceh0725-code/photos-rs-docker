@@ -806,7 +806,7 @@
       {#if N.isPending || A}
         <Skel top={gxH} />
       {:else}
-        <EmptyArt kind="photo" text={N.isError ? "목록을 불러오지 못했습니다." : "표시할 사진이 없습니다."} />
+        <EmptyArt kind="photo" text={N.isError ? "목록을 불러오지 못했습니다." : gxSc === "keys:" ? "보이는 폴더가 없어요 · 설정 > 보이는 폴더에서 켜 주세요" : "표시할 사진이 없습니다."} />
         {#if N.isError}<div class="fx-state pt-retry"><button type="button" class="fx-btn" onclick={() => void N.refetch()}>다시 시도</button></div>{/if}
       {/if}
     {/if}

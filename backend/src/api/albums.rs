@@ -152,6 +152,16 @@ pub fn items_sql(cursor: &str) -> String {
     )
 }
 
+/// 0.88.1: 지도 앨범 거르기. 이 앨범에 든 사진 가운데 보는 사람에게 위치를 내줄 수 있는 것의 번호.
+/// 앨범 주인은 모두, 그 밖의 멤버는 자기 폴더 권한으로 볼 수 있는 사진이거나 위치 공유(share_gps)를 켠 조건으로 들어온 사진만
+/// (앨범 사진 정보에서 위치를 지우는 규칙과 같다). 매개변수: aid, uid, stale, owner
+pub fn map_ids_sql() -> String {
+    format!(
+        "(WITH RECURSIVE {SC_ALBUM}, {SUB}, {CAND} SELECT c.id FROM cand c JOIN assets a ON a.id = c.id          WHERE %(owner)s OR EXISTS (SELECT 1 FROM user_folder_access fu WHERE fu.folder_id = a.folder_id AND fu.user_id = %(uid)s AND fu.allowed          AND fu.checked_at > now() - make_interval(secs => %(stale)s::float8)) OR {})",
+        gps_ok()
+    )
+}
+
 pub fn count_sql() -> String {
     format!("WITH RECURSIVE {SC_ALBUM}, {SUB}, {CAND} SELECT count(*) FROM cand c {V_ASSET}")
 }

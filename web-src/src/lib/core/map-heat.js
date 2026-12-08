@@ -14,12 +14,8 @@ export function mxCountText(x) {
 export const MX_HEAT_K = [0.25, 0.42, 0.8],
   MX_HEAT_NAME = ["낮음", "보통", "높음"];
 
+// 0.88.2 (앱과 같게): 히트맵 강도는 "보통"으로 고정 (예전에 기기에 저장한 값은 더 읽지 않는다)
 export let mxHeatLv = 1;
-
-try {
-  const v = +localStorage.getItem("mx.heat");
-  if (v === 0 || v === 1 || v === 2) mxHeatLv = v;
-} catch { /* 의도: 저장소를 쓸 수 없는 환경(사생활 보호 모드 등)이면 건너뜀 */ }
 
 export function mxHeatInt() {
   const k = MX_HEAT_K[mxHeatLv];
@@ -405,7 +401,3 @@ export function mxTrkLook(m, T, still, band) {
   return to2.zoom;
 }
 
-// 화면에서 열지도 단계를 바꿀 때 (가져온 값은 바꿀 수 없어 여기서 바꾼다)
-export function setMxHeatLv(v) {
-  mxHeatLv = v;
-}

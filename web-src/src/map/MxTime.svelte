@@ -5,9 +5,11 @@
   import { MXT, MXT_STEPS, mxtOff, mxtLabel } from "../lib/core/map-sheet.js";
   import { watch } from "../lib/hooks.svelte.js";
 // pill: 위쪽 알약 안에 그릴 때(0.61.0). 제목·닫기 단추 없이 안내 한 줄과 슬라이더만, 닫기는 알약의 '시간' 단추가 한다.
-let { tz, onWin, onClose, pill = false, dock = false } = $props();
+// scrub: 휴대폰 시간 보기 (0.88.3, 앱 TimeScrub 처럼 아래쪽 카드, 닫기 단추 없음. 나가기는 보기 메뉴로)
+// loadTc: 날마다·칸마다 사진 수 (/api/map/time-cells, time.svelte.js tcLoad). 막대를 날 단위로 그린다 (0.88.6)
+let { tz, onWin, onClose, pill = false, dock = false, scrub = false, loadTc = null } = $props();
 // dock: 바텀시트 바로 위, 내 위치 단추 왼쪽에 붙어 시트와 함께 움직이는 모양 (0.62.10)
-const slim = $derived(pill || dock);
+const slim = $derived(pill || dock || scrub);
 let info = $state.raw((() => {
       const c0 = mxTimeCached(mxSc);
       return c0 ? "ok" : null;
@@ -44,8 +46,41 @@ if (!S.current)
       er: 0,
       en: 0,
       es: 0,
+      lv: 0,
+      dc: null,
     };
 const T = S.current;
+// 0.88.3: 막대에 보일 기간 (앱 TimeScrub.span 과 같게). 촬영 시각이 잘못 찍힌 몇 장이 앞뒤로 동떨어져 있으면 건너뛴다:
+// 3년 넘게 떨어져 있고 모두 합쳐 1% 가 안 되는 끝자락. 앞으로의 날짜는 오늘까지.
+function fit(d) {
+    const now = Date.now(),
+      at = (k, plus) => Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1 + plus, 1),
+      idx = (k) => +k.slice(0, 4) * 12 + +k.slice(5, 7);
+    let lo = Date.parse(d.min),
+      hi = Math.min(Date.parse(d.max), now);
+    const off = mxtOff(tz, (lo + hi) / 2);
+    let ms = (d.months || []).filter((m) => at(m[0], 0) - off <= now).sort((x, y) => (x[0] < y[0] ? -1 : 1));
+    if (ms.length) {
+      const tot = ms.reduce((s, m) => s + m[1], 0);
+      let a = 0, b = ms.length - 1, cum = 0;
+      for (let i = 0; i < ms.length - 1; i++) {
+        cum += ms[i][1];
+        if (cum * 100 >= tot) break;
+        if (idx(ms[i + 1][0]) - idx(ms[i][0]) > 36) a = i + 1;
+      }
+      cum = 0;
+      for (let i = ms.length - 1; i > a; i--) {
+        cum += ms[i][1];
+        if (cum * 100 >= tot) break;
+        if (idx(ms[i][0]) - idx(ms[i - 1][0]) > 36) b = i - 1;
+      }
+      lo = Math.max(lo, at(ms[a][0], 0) - off);
+      hi = Math.min(hi, at(ms[b][0], 1) - off);
+      ms = ms.slice(a, b + 1);
+    }
+    hi = Math.max(hi, lo + 2 * MXT.D);
+    Object.assign(T, { lo, hi, a: lo, b: hi, ta: lo, tb: hi, months: ms, mx: Math.max(1, ...ms.map((m) => m[1])), off: mxtOff(tz, (lo + hi) / 2) });
+}
 const winOf = (span) =>
     Math.max(MXT.winMin, Math.min(MXT.winMax, span / MXT.winDiv));
 watch(() => [rt], () => {
@@ -68,21 +103,8 @@ watch(() => [rt], () => {
             setInfo("empty");
             return;
           }
-          const lo2 = Date.parse(d.min),
-            hi = Math.max(Date.parse(d.max), lo2 + 2 * MXT.D),
-            ms = d.months || [];
           if (T.down) return;
-          Object.assign(T, {
-            lo: lo2,
-            hi,
-            a: lo2,
-            b: hi,
-            ta: lo2,
-            tb: hi,
-            months: ms,
-            mx: Math.max(1, ...ms.map((m) => m[1])),
-            off: mxtOff(tz, (lo2 + hi) / 2),
-          });
+          fit(d);
           setInfo("ok");
         })
         .catch(() => {
@@ -126,8 +148,33 @@ const draw = () => {
       X = (ms) => ((ms - T.a) / span) * w,
       bh2 = hh2 - 16;
     g.fillStyle = blue;
-    g.globalAlpha = span < 90 * MXT.D ? 0.16 : 0.4;
-    for (const [k, n2] of T.months) {
+    if (T.dc) {
+      // 0.88.6 (앱 TimeScrub 과 같게): 날마다 사진 수로, 너비 5px 쯤의 칸(최소 10개)마다 센다. 높이는 보이는 칸 가운데 가장 많은 칸 기준(선형, 최소 2px)
+      const { first, pre, DS } = T.dc,
+        cnt = (x, y) => {
+          const a2 = Math.max(0, Math.min(pre.length - 1, x - first)),
+            b2 = Math.max(0, Math.min(pre.length - 1, y - first));
+          return b2 > a2 ? pre[b2] - pre[a2] : 0;
+        };
+      const nb = Math.max(10, Math.floor(w / 5)),
+        bd = Math.max(1, Math.ceil(span / DS / nb)),
+        bars = [];
+      let most = 1;
+      for (let d = Math.floor(T.a / DS / bd) * bd; d * DS < T.b; d += bd) {
+        const n2 = cnt(d, d + bd);
+        if (n2 > most) most = n2;
+        bars.push([d, n2]);
+      }
+      g.globalAlpha = 0.45;
+      for (const [d, n2] of bars) {
+        if (!n2) continue;
+        const x0 = Math.max(0, X(d * DS)),
+          x1 = Math.min(w, X((d + bd) * DS)),
+          bar = Math.max(2, (n2 / most) * (bh2 - 2));
+        g.fillRect(x0, bh2 - bar, Math.max(1, x1 - x0 - 1), bar);
+      }
+    } else for (const [k, n2] of T.months) {
+      g.globalAlpha = span < 90 * MXT.D ? 0.16 : 0.4;
       const y = +k.slice(0, 4),
         m = +k.slice(5, 7) - 1,
         x0 = X(Date.UTC(y, m, 1) - T.off),
@@ -254,9 +301,10 @@ const fire = (final) => {
     clearTimeout(T.et);
     T.et = 0;
     if (T.t == null) return;
-    const f = T.t - T.W / 2,
-      t = T.t + T.W / 2;
-    setLab(mxtLabel(f, t, tz));
+    // 0.88.6 (앱과 같게): 자료가 날 단위(UTC 날 번호)라 시간대도 날 경계로 맞추고, 글자도 그 날짜로
+    const f = Math.floor((T.t - T.W / 2) / MXT.D) * MXT.D,
+      t = Math.ceil((T.t + T.W / 2) / MXT.D) * MXT.D;
+    setLab(mxtLabel(f, t, "UTC") + (T.lv ? `  ·  ${T.lv}단 확대` : ""));
     onWin({ f: q(f), t: q(t) }, final);
   };
 
@@ -281,7 +329,8 @@ const fracOf = (e) => {
 const holdTick = () => {
     if (!T.down || performance.now() - T.lm < MXT.zoomHold) return;
     const span = T.tb - T.ta;
-    if (span <= MXT.minSpan * 1.05) return;
+    if (T.lv >= MXT.maxLv || span <= MXT.minSpan * 1.05) return;
+    T.lv++;
     const s2 = Math.max(MXT.minSpan, span / MXT.zoomBy);
     T.ta = T.t - T.frac * s2;
     T.tb = T.ta + s2;
@@ -360,13 +409,14 @@ const up2 = () => {
     T.er = 0;
     T.ta = T.lo;
     T.tb = T.hi;
+    T.lv = 0;
     run();
     fire(true);
   };
 
 const kd = (e) => {
     if (e.key === "Escape") {
-      onClose();
+      onClose && onClose();
       return;
     }
     const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
@@ -383,24 +433,26 @@ const kd = (e) => {
     draw();
   };
 
+// 0.88.6: 날마다 사진 수의 누적 (pre[i] = first 부터 first+i 전날까지)
+watch(() => [], () => {
+  let dead = false;
+  loadTc &&
+    loadTc().then((tc) => {
+      if (dead || !tc || !tc.day.length) return;
+      const first = tc.day[0],
+        pre = new Float64Array(tc.day[tc.day.length - 1] - first + 2);
+      for (let i = 0; i < tc.day.length; i++) pre[tc.day[i] - first + 1] += tc.cnt[i];
+      for (let i = 1; i < pre.length; i++) pre[i] += pre[i - 1];
+      T.dc = { first, pre, DS: tc.ds * 1e3 };
+      draw();
+    });
+  return () => (dead = true);
+});
 $effect.pre(() => {
   if (T.lo === 0 && T.hi === 1) {
     const c0 = mxTimeCached(mxSc);
     if (c0) {
-      const lo2 = Date.parse(c0.min),
-        hi = Math.max(Date.parse(c0.max), lo2 + 2 * MXT.D),
-        ms = c0.months || [];
-      Object.assign(T, {
-        lo: lo2,
-        hi,
-        a: lo2,
-        b: hi,
-        ta: lo2,
-        tb: hi,
-        months: ms,
-        mx: Math.max(1, ...ms.map((m) => m[1])),
-        off: mxtOff(tz, (lo2 + hi) / 2),
-      });
+      fit(c0);
     }
   }
 });
@@ -419,7 +471,7 @@ $effect.pre(() => {
 
 
 <div
-  class={"mx-time" + (pill ? " mx-tp" : "") + (dock ? " mx-td" : "")}
+  class={"mx-time" + (pill ? " mx-tp" : "") + (dock ? " mx-td" : "") + (scrub ? " mx-ts" : "")}
   role="group"
   aria-label="시간 슬라이더"
   onclick={(e) => e.stopPropagation()}><div
@@ -432,7 +484,7 @@ $effect.pre(() => {
                   setRt((n) => n + 1);
                 }
               : void 0)}>{#if info === "empty"}위치가 있는 사진이 없어요{:else if info === "error"}불러오지 못했어요 · 눌러서 다시 시도{:else if info == null}불러오는 중{:else}{text(lab ||
-                "끌어서 시간을 고르세요 \xB7 멈추면 확대돼요")}{/if}</span>{#if !slim}<button
+                "끌어서 시간을 고르세요 \xB7 멈추면 확대돼요")}{/if}</span>{#if scrub}{:else if !slim}<button
       type="button"
       class="mx-time-x"
       aria-label="시간 슬라이더 닫기"

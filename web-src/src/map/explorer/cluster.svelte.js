@@ -17,6 +17,24 @@ function cqVis(on) {
     for (const [, id] of MX_HEAT)
       m.getLayer(id) &&
         m.setLayoutProperty(id, "visibility", on ? "none" : "visible");
+    on && cqLayers();
+  }
+// 0.88.2 (앱과 같게): 나라 보기는 나라만(한국도 나라째로), 도시 보기는 나라마다 시·도(한국은 시·군·구).
+// 도시 보기에서 경계 조각이 없는 나라는 나라째로 칠한다 (나라 층에서 조각이 있는 나라만 뺀다)
+function cqLayers() {
+    const m = ctx.C.map;
+    if (!m || !ctx.C.data.cqOn) return;
+    const city = ctx.cqMode === "city";
+    for (const id of ["mx-cq-k-f", "mx-cq-k-l", "mx-cq-hk-f", "mx-cq-hk-l", "mx-cq-ka-l"])
+      try {
+        m.getLayer(id) && m.setLayoutProperty(id, "visibility", city ? "visible" : "none");
+      } catch { /* 의도: 지도가 이미 정리됐으면 건너뜀 */ }
+    const cov = city ? [...(ctx.C.cqSubIso || [])] : [];
+    const f = cov.length ? ["!", ["in", ["get", "id"], ["literal", cov]]] : null;
+    for (const id of ["mx-cq-c-f", "mx-cq-c-l"])
+      try {
+        m.getLayer(id) && m.setFilter(id, f);
+      } catch { /* 의도: 지도가 이미 정리됐으면 건너뜀 */ }
   }
 async function cqRun(tok) {
     const q = mxSc !== "all" ? "?scope=" + encodeURIComponent(mxSc) : "";
@@ -53,6 +71,7 @@ async function cqRun(tok) {
       type: "FeatureCollection",
       features: G2.sub.map((r) => r.f),
     };
+    ctx.C.cqSubIso = new Set(kf.features.map((f) => f.properties.iso));
     ctx.C.cqG = G2;
     const m = ctx.C.map;
     if (m) {
@@ -72,13 +91,10 @@ async function cqRun(tok) {
     }
     by.sort((a, b2) => b2[1] - a[1]);
     const miss = seen.filter((i) => i !== "KOR" && !avail.has(i));
-    const st = (pk && pk.status) || {},
-      auto = (ctx.C.cqAuto = ctx.C.cqAuto || new Set());
-    const todo =
-      pk && pk.can_fetch
-        ? miss.filter((i) => !auto.has(i) && !(st[i] && st[i].state === "fail"))
-        : [];
+    const st = (pk && pk.status) || {};
     const bad = miss.filter((i) => st[i] && st[i].state === "fail");
+    ctx.C.cqMiss = miss;
+    ctx.C.cqCanFetch = !!(pk && pk.can_fetch);
     ctx.C.cqLvd = 90 / Math.pow(2, v.level || 13);
     bad.length &&
       console.warn(
@@ -97,14 +113,15 @@ async function cqRun(tok) {
       miss: miss.map((i) => [i, nm(i)]),
       bad: bad.map((i) => nm(i)),
       cols: (o && o.cols) || mxCqColsLoad(),
-      fetch: o && o.fetch && o.fetch.running ? o.fetch : null,
+      note: o && o.note,
+      sel: o && o.sel,
     }));
-    if (todo.length) {
-      todo.forEach((i) => auto.add(i));
-      cqFetch(todo, tok);
-    }
+    if (ctx.cqMode === "city") cityFetch(tok);
     const vis2 = (kf.features.length ? G2.sub : G2.c).filter((r) => r.n);
-    if (m && vis2.length) {
+    // 경계 조각을 받아 다시 칠할 때는 지도를 옮기지 않는다
+    const first = ctx.C.cqFitTok !== tok;
+    ctx.C.cqFitTok = tok;
+    if (m && vis2.length && first) {
       let w = 180,
         e = -180,
         s = 90,
@@ -139,7 +156,6 @@ async function cqRun(tok) {
     }
   }
 async function cqToggle() {
-    clearInterval(ctx.C.cqPoll);
     if (ctx.cq) {
       ctx.C.cqTok = (ctx.C.cqTok || 0) + 1;
       ctx.C.cqPv && (ctx.C.cqPv.on = false);
@@ -165,57 +181,43 @@ async function cqToggle() {
       }
     }
   }
-async function cqFetch(want, tok) {
-    const hd = { "content-type": "application/json" };
-    if (csrfToken) hd["X-CSRF-Token"] = csrfToken;
-    let isos = [];
-    try {
-      const r = await fetch("/api/geo/fetch", {
-        method: "POST",
-        headers: hd,
-        credentials: "same-origin",
-        body: JSON.stringify({ isos: want }),
-      });
-      if (!r.ok) throw new Error("fetch");
-      isos = (await r.json()).queued || [];
-    } catch {
-      return;
-    }
-    if (!isos.length || ctx.C.cqTok !== tok) return;
-    ctx.setCq((o) =>
-      o ? { ...o, fetch: { running: true, done: 0, total: isos.length } } : o,
-    );
-    clearInterval(ctx.C.cqPoll);
-    ctx.C.cqPoll = setInterval(async () => {
-      if (ctx.C.cqTok !== tok) {
-        clearInterval(ctx.C.cqPoll);
-        return;
+// 0.88.2 (앱 MapScreen cityNote 와 같게): 도시 보기에서 경계 조각이 없는 가 본 나라를 서버에 받아 달라고 하고(20나라씩),
+// 8초마다 다시 보며 받아진 나라부터 시·도로 다시 칠한다. 새로 맡긴 것이 있으면 15번, 없으면 2번까지만 본다 (끝없이 묻지 않는다)
+async function cityFetch(tok) {
+    if (ctx.C.cityTok === tok) return;
+    ctx.C.cityTok = tok;
+    const note = (t) => ctx.cq && ctx.C.cqTok === tok && ctx.setCq((o) => (o && o.note !== t ? { ...o, note: t } : o));
+    const stop = () => {
+      if (ctx.C.cityTok === tok) ctx.C.cityTok = null;
+    };
+    let rounds = 0;
+    const want = ctx.C.cqMiss || [];
+    if (want.length && ctx.C.cqCanFetch) {
+      const hd = { "content-type": "application/json" };
+      if (csrfToken) hd["X-CSRF-Token"] = csrfToken;
+      for (let i = 0; i < want.length; i += 20) {
+        try {
+          const r = await fetch("/api/geo/fetch", { method: "POST", headers: hd, credentials: "same-origin", body: JSON.stringify({ isos: want.slice(i, i + 20) }) });
+          if (r.ok && ((await r.json()).queued || []).length) rounds = 15;
+        } catch { /* 의도: 받기를 맡기지 못하면 있는 조각만으로 칠한다 */ }
       }
+      // 이미 받는 중인 나라는 queued 에 들지 않으니 조금은 기다려 본다
+      if (!rounds) rounds = 2;
+    }
+    for (let round = 0; ; round++) {
+      if (ctx.C.cqTok !== tok || ctx.cqMode !== "city") return stop();
+      const miss = ctx.C.cqMiss || [];
+      if (!miss.length) return note(null), stop();
+      if (round >= rounds) return note(`${miss.length}개 나라는 도시 경계가 없어 나라째로 칠했어요`), stop();
+      note(`도시 경계를 받는 중이에요 (${miss.length}개 나라)`);
+      await new Promise((res) => setTimeout(res, 8e3));
+      if (ctx.C.cqTok !== tok) return stop();
       try {
-        const pk = await fetch("/api/geo/packs", {
-          credentials: "same-origin",
-        }).then((r) => r.json());
-        const done = isos.filter(
-          (i) =>
-            pk.status &&
-            pk.status[i] &&
-            (pk.status[i].state === "ok" || pk.status[i].state === "fail"),
-        ).length;
-        if (done >= isos.length) {
-          clearInterval(ctx.C.cqPoll);
-          const bad = isos.filter(
-            (i) => pk.status[i] && pk.status[i].state === "fail",
-          ).length;
-          ctx.setCq((o) => (o ? { ...o, fetch: null } : o));
-          await cqRun(tok);
-        } else
-          ctx.setCq((o) =>
-            o && o.fetch
-              ? { ...o, fetch: { running: true, done, total: isos.length } }
-              : o,
-          );
-      } catch { /* 의도: 이미 정리됐거나 정리 중 오류는 무시 */ }
-    }, 4e3);
+        const pk = await fetch("/api/geo/packs", { credentials: "same-origin" }).then((r) => r.json());
+        const got = new Set((pk.packs || []).map((p) => p.iso));
+        if (miss.some((i) => got.has(i))) await cqRun(tok);
+      } catch { /* 의도: 이번에 못 보면 다음 차례에 다시 본다 */ }
+    }
   }
 function cqPick(e) {
     const m = ctx.C.map;
@@ -362,5 +364,5 @@ function cqFly(it) {
       }, 700);
     }
   }
-  return { cqVis, cqToggle, cqPick, cqBack, cqFly };
+  return { cqVis, cqToggle, cqPick, cqBack, cqFly, cqLayers, cityFetch };
 }

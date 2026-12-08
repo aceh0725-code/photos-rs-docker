@@ -16,6 +16,8 @@
   import GxLookSet from "../settings/GxLookSet.svelte";
   import GxDevices from "../settings/GxDevices.svelte";
   import GxProfile from "../settings/GxProfile.svelte";
+  import GxQuotaBar from "../settings/GxQuotaBar.svelte";
+  import GxQuotas from "../settings/GxQuotas.svelte";
   import GxLinkAddr from "../settings/GxLinkAddr.svelte";
   import GxShowSet from "../settings/GxShowSet.svelte";
   import GxUpSet from "../settings/GxUpSet.svelte";
@@ -24,7 +26,9 @@
 let { session, onBack, onLogout } = $props();
 // 앱 계정을 쓰는 방식(local, hybrid)에서 앱 계정 본인이나 관리자에게는 "로그인된 기기" 화면에 비밀번호·계정 관리도 함께 있다
 const gxAcc = (session.auth_mode === "local" || session.auth_mode === "hybrid") && (session.local_account || session.is_admin);
-const SEC = gxAcc ? GX_SEC.map((x) => (x[0] === "account" ? [x[0], "계정과 기기", "비밀번호, 계정 관리, 로그인한 기기", x[3], x[4]] : x)) : GX_SEC;
+// 0.88.0 (앱과 같게): 앱 설정에는 진단("문제 해결")이 없다. 진단 모드(주소에 ?diag=1 로 한 번 연 기기)에서만 보인다
+const diagOn = (() => { try { return localStorage.getItem("photos.diag.enabled.v1") === "1"; } catch (_) { return false; } })();
+const SEC = (gxAcc ? GX_SEC.map((x) => (x[0] === "account" ? [x[0], "계정과 기기", "비밀번호, 계정 관리, 로그인한 기기", x[3], x[4]] : x)) : GX_SEC).filter((x) => x[0] !== "diag" || diagOn);
 let st = $state.raw((() => sh.gxCS || null)());
 const setSt = (v) => { st = typeof v === "function" ? v(st) : v; };
 let err = $state.raw(false);
@@ -207,7 +211,7 @@ const num = (n) => n.toLocaleString("ko-KR");
       aria-label="다시 받기"
       onclick={stGo}>{@render svg("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7", 22)}</button>{:else}<span
       class="gs-sp"></span>{/if}</header>{#key pg || "list"}<div
-    class="gs-body">{#if pg == null}<GxProfile className="gs-prof" {session} {onLogout} onMsg={(m) => notice(m)} />{/if}{#if pg === "status"}<GxStatus {st} {err} />{/if}{#if pg === "device"}<div
+    class="gs-body">{#if pg == null}<GxProfile className="gs-prof" {session} {onLogout} onMsg={(m) => notice(m)} /><GxQuotaBar />{/if}{#if pg === "status"}<GxStatus {st} {err} />{/if}{#if pg === "device"}<div
   class="gs-sec"><span>이 기기에 저장된 것</span></div><div
   class="gs-rows"><div
     class="gs-row"><div
@@ -247,7 +251,7 @@ const num = (n) => n.toLocaleString("ko-KR");
                     sh.gvBindM && sh.gvBindM(el);
                   })}><span
         class="gs-sw-k"
-        aria-hidden="true"></span></button></div></div>{/if}{#if pg === "lang"}<GxLookSet part="lang" />{/if}{#if pg === "diag"}<GxDiagSet />{/if}{#if pg === "linkaddr"}<GxLinkAddr />{/if}{#if pg === "show"}<GxShowSet />{/if}{#if pg === "upload"}<GxUpSet />{/if}{#if pg === "saver"}<GxSaver tz={session.timezone} />{/if}{#if pg === "account"}{#if gxAcc}<GxAccounts {session} />{/if}<div
+        aria-hidden="true"></span></button></div></div>{/if}{#if pg === "lang"}<GxLookSet part="lang" />{/if}{#if pg === "diag"}<GxDiagSet />{/if}{#if pg === "linkaddr"}<GxLinkAddr />{/if}{#if pg === "show"}<GxShowSet />{/if}{#if pg === "upload"}<GxUpSet />{/if}{#if pg === "saver"}<GxSaver tz={session.timezone} />{/if}{#if pg === "account"}{#if gxAcc}<GxAccounts {session} />{/if}{#if session.is_admin}<GxQuotas />{/if}<div
   class="gs-sec"><span>로그인된 기기</span></div><GxDevices local={!!session.local_account} />{/if}{#if pg === "about"}<div
   class="gs-rows"><div
     class="gs-row"><span

@@ -310,6 +310,17 @@ async fn upload(ctx: Ctx, body: Body) -> ApiResult {
     if s.upload_max_mb > 0 && size > s.upload_max_mb * 1024 * 1024 {
         return Err(ApiError::new(413, "file too large"));
     }
+    // 0.88.0: 개인 폴더(자동 위치 또는 고른 폴더가 개인 폴더)에 올릴 때만 계정 용량 한도를 본다. 공유 폴더는 세지 않는다
+    {
+        let conn = ctx.db().await?;
+        let personal = match folder_id {
+            None => true,
+            Some(f) => conn.q1("SELECT source_key FROM folders WHERE id = %s", crate::args![f]).await?.and_then(|r| s.source(&r.s(0)).map(|x| x.type_ != "shared")).unwrap_or(false),
+        };
+        if personal {
+            super::quota::check(&conn, s, &session.account, size).await?;
+        }
+    }
     let Ok(_slot) = SLOTS.try_acquire() else { return Err(ApiError::new(429, "too many uploads").header("Retry-After", "3")) };
     let mut tmp = tempfile::NamedTempFile::new_in(spool_dir(s)).map_err(|_| ApiError::new(500, "internal error"))?;
     let mut got: i64 = 0;

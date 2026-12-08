@@ -9,7 +9,8 @@
   import { MX, MX_EMPTY, mxConfig, mxVisible, mxInView, mxNum } from "../lib/core/map-core.js";
   import { mxSc, mxSetScope, mxQ, mxScope, mxSave } from "../lib/core/map-data.js";
   import { mxDark, mxPal, mxStyleOnline, mxStyleOffline } from "../lib/core/map-style.js";
-  import { mxHeatInt, mxHeatAll, mxInstall, mxHeatLv, setMxHeatLv, MX_HEAT_NAME } from "../lib/core/map-heat.js";
+  import { mxInstall, MX_HEAT } from "../lib/core/map-heat.js";
+  import { mxPinsOf, mxPinsInstall, mxPlacePins, mxPinsStop, mxPinCover } from "../lib/core/map-pins.js";
   import { mxCellsGeo } from "../lib/core/map-country.js";
   import { mxCqColsOf, mxNoop, MX_NONE } from "../lib/core/map-cq.js";
   import { mxPoint, mxPinEl } from "../lib/core/map-sheet.js";
@@ -19,7 +20,7 @@
   import MxCqList from "../map/MxCqList.svelte";
   import MxMapCanvas from "../map/MxMapCanvas.svelte";
   import MxTime from "../map/MxTime.svelte";
-  import MxRange from "../map/MxRange.svelte";
+  import MxFilterPick from "../map/MxFilterPick.svelte";
   import MxCqBar from "../map/MxCqBar.svelte";
   import MxCqTabs from "../map/MxCqTabs.svelte";
   import { useCluster } from "./explorer/cluster.svelte.js";
@@ -101,6 +102,61 @@ const setMoving = (v) => { moving = typeof v === "function" ? v(moving) : v; };
 let cq = $state.raw(null);
 const setCq = (v) => { cq = typeof v === "function" ? v(cq) : v; };
 let tmOn = $state.raw(false);
+// 0.88.2 (앱과 같게): 나라 보기("country")·도시 보기("city") 가운데 어느 것인지. 둘 다 cq 를 켠다
+let cqMode = $state.raw("country");
+let vmOpen = $state(false);
+// 0.88.5 (앱과 같게): 태그·앨범별 보기. 고른 것(fl: { q, k, label })의 사진만 히트맵·목록에 (지도 API 의 tag=/album=)
+let fl = $state.raw(null),
+  fpick = $state(false);
+function flSet(f) {
+  fl = f;
+  C.fl = f;
+  setLoc(null);
+  const F = C.feeds;
+  if (!F) return;
+  F.cells.reset();
+  F.photos.reset();
+  setList((c) => (c.pending ? c : { ...c, pending: true }));
+  F.cells.end();
+  F.photos.end();
+}
+// 0.88.4 (앱과 같게): 사진 보기. 히트맵 대신 사진 핀
+let phOn = $state.raw(false);
+const phQ = () => (mxSc !== "all" ? "&scope=" + encodeURIComponent(mxSc) : "");
+function phRun() {
+  const m = C.map, v = phOn && m && view();
+  if (!v) return;
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--bx-blue").trim() || "#4b4fd9";
+  mxPlacePins(m, mxPinsOf(C.cells.filter((c) => mxInView(c[0], c[1], v)), m.getZoom(), mxSc), accent, phQ());
+}
+function phLayers() {
+  const m = C.map;
+  if (!m) return;
+  try {
+    mxPinsInstall(m, phOn);
+    for (const [, id] of MX_HEAT) m.getLayer(id) && m.setLayoutProperty(id, "visibility", phOn ? "none" : "visible");
+  } catch { /* 의도: 스타일을 읽는 중이면 style.load 에서 다시 */ }
+}
+function phSet(on) {
+  phOn = on;
+  on ? setLoc(null) : mxPinsStop();
+  phLayers();
+  on && phRun();
+}
+// 핀: 한 장이면 크게 보기, 여럿이면 확대, 충분히 확대했으면 그 칸의 사진 목록 ("이곳의 사진")
+function pinPick(e) {
+  const m = C.map;
+  if (!phOn || !m || !m.getLayer("mx-pins")) return;
+  const f = m.queryRenderedFeatures(e.point, { layers: ["mx-pins"] })[0];
+  if (!f) return;
+  const P = f.properties, [lon, lat] = f.geometry.coordinates, it = mxPinCover(P.key), z = m.getZoom();
+  if (P.n === 1 && it) setViewer({ items: [it], index: 0 });
+  else if (z < 15.5) m.easeTo({ center: [lon, lat], zoom: Math.min(17, z + 2.5), duration: 350 });
+  else {
+    setLoc({ lat, lon, n: P.n, box: { west: P.w, south: P.s, east: P.e, north: P.nn } });
+    if (!desk) pgOpen = true;
+  }
+}
 const setTmOn = (v) => { tmOn = typeof v === "function" ? v(tmOn) : v; };
 let empty = $state.raw(false);
 const setEmpty = (v) => { empty = typeof v === "function" ? v(empty) : v; };
@@ -194,14 +250,16 @@ function updApprox(v) {
     get onEnd() { return onEnd; },
     get setSplit() { return setSplit; },
     get onPick() { return desk ? null : cqPickCard; },
+    get cqMode() { return cqMode; },
+    get onCells() { return phRun; },
   };
-  const { cqVis, cqToggle, cqPick, cqBack, cqFly } = useCluster(ctx);
-  // 폰의 나라 보기 (앱 RegionCard): 칠한 곳을 누르면 고르기만 하고, 사진은 카드의 "사진 보기"로 연다
+  const { cqVis, cqToggle, cqPick, cqBack, cqFly, cqLayers, cityFetch } = useCluster(ctx);
+  // 폰의 나라·도시 보기 (앱과 같게): 칠한 곳을 누르면 그곳을 강조하고, 아래 단추가 "그곳 사진 N장"이 된다
   function cqPickCard(it) {
     setCq((o) => (o && o.st === "ready" ? { ...o, sel: { name: it.name, n: it.n, id: it.id, kr: it.kr, yy: 0 }, view: false } : o));
   }
 
-  const { twKey, twQ, setTimeWin } = useTimeWindow(ctx);
+  const { twKey, twQ, setTimeWin, tcLoad } = useTimeWindow(ctx);
 
   const { makeFeeds, onMove, onEnd } = useFeeds(ctx);
 
@@ -635,6 +693,8 @@ $effect.pre(() => {
     }
     map.on("style.load", () => {
       mxInstall(map, C.P, C.data);
+      phLayers();
+      cqLayers();
     });
     map.on("load", () => {
       setLib("ready");
@@ -642,6 +702,7 @@ $effect.pre(() => {
       if (!C.fitted) fitMain(false);
     });
     map.on("click", cqPick);
+    map.on("click", pinPick);
     map.on("movestart", (e) => {
       if (e.mxPad) return;
       C.moveT0 = performance.now();
@@ -657,6 +718,7 @@ $effect.pre(() => {
       C.moving = false;
       setMoving(false);
       onEnd();
+      phRun();
     });
     map.on("error", (e) => {
       if (C.base !== "online" || C.baseOk) return;
@@ -700,18 +762,35 @@ function timeToggle() {
   cq && ((C.cqTok = (C.cqTok || 0) + 1), cqVis(false), setCq(null));
   setTmOn(true);
 }
-// 0.87.6 (앱과 같게): 지도를 보는 방법은 머리글 아래 칩 줄에서 고른다 — 시간 · 나라 보기 · 발자취 · 히트맵 강도 (예전: 내 위치 위의 ⋮)
-const vmCur = $derived(tmOn ? "time" : cq ? "country" : "base");
+// 0.88.2 (앱과 같게): 보기는 오른쪽 아래 보기 단추의 메뉴에서 고른다 (위쪽 칩 줄은 없앴다)
+const VM = [["base", "기본 보기"], ["time", "시간 보기"], ["country", "나라 보기"], ["city", "도시 보기"], ["photo", "사진 보기"], ["filter", "태그·앨범별 보기"]];
+const vmCur = $derived(fl ? "filter" : phOn ? "photo" : tmOn ? "time" : cq ? cqMode : "base");
 function setView(m) {
+  vmOpen = false;
+  // 태그·앨범별 보기는 고르기 창부터 (고르면 flPick 이 보기를 바꾼다)
+  if (m === "filter") return void (fpick = true);
   if (m === vmCur) return;
-  if (m === "base") {
+  fl && flSet(null);
+  phOn && phSet(false);
+  if (m === "photo") {
+    tmOn && timeToggle();
+    cq && cqToggle();
+    phSet(true);
+  } else if (m === "base") {
     tmOn && timeToggle();
     cq && cqToggle();
   } else if (m === "time") {
     timeToggle();
   } else {
     tmOn && timeToggle();
-    !cq && cqToggle();
+    cqMode = m;
+    if (!cq) cqToggle();
+    else {
+      // 나라 ↔ 도시: 고른 곳을 풀고 칠하는 층만 바꾼다
+      setCq((o) => (o ? { ...o, sel: null, view: false, note: null } : o));
+      cqLayers();
+      m === "city" && cq.st === "ready" && cityFetch(C.cqTok);
+    }
   }
 }
 // 0.87.7 (앱과 같게): 발자취 칩은 따로 화면(← 발자취)으로 연다. 지도·칩을 가리고 나라 목록을 화면 가득. 닫으면 예전 보기로
@@ -719,11 +798,6 @@ function setView(m) {
 let fp = $state(false),
   fpC = $state.raw(null),
   fpOwn = false;
-function openFp() {
-  fpOwn = !cq;
-  setView("country");
-  fp = true;
-}
 function closeFp() {
   fp = false;
   fpC = null;
@@ -732,10 +806,23 @@ function closeFp() {
 }
 // 폰(앱과 같게): 바텀시트 없이 지도만. 사진 목록은 아래 단추("지도 범위의 사진 N장")나 나라 카드의 "사진 보기"로 여는 따로 화면
 let pgOpen = $state(false);
-const pg = $derived(!desk && ((pgOpen && !cq) || fp || cqViewOn));
-const pgOn = $derived(!desk && pgOpen && !cq);
+const pg = $derived(!desk && ((pgOpen && !cqViewOn) || fp || cqViewOn));
+const pgOn = $derived(!desk && pgOpen && !cqViewOn);
 closeOnBack(() => pgOn, () => (pgOpen = false));
-const cqCard = $derived(!desk && cq && !pg ? (cq.sel && cq.L ? cq.L[cq.sel.kr ? "k" : "c"].find((x) => x.id === cq.sel.id) || cq.sel : null) : null);
+// 뒤로 가기(앱과 같게): 고른 곳이 있으면 먼저 풀고, 한 번 더 누르면 기본 보기로
+const cqSelOn = $derived(!desk && !!cq && !!cq.sel && !cq.view);
+closeOnBack(() => cqSelOn, () => setCq((o) => (o ? { ...o, sel: null } : o)));
+closeOnBack(() => !!fl, () => setView("base"));
+closeOnBack(() => fpick, () => (fpick = false));
+function flPick(f) {
+  fpick = false;
+  if (!fl) {
+    phOn && phSet(false);
+    tmOn && timeToggle();
+    cq && cqToggle();
+  }
+  flSet(f);
+}
 $effect(() => {
   if (!fp && !pg) return;
   // 고른 곳의 사진을 볼 때는 앱처럼 머리에 그곳 이름(해를 골랐으면 "· N년")
@@ -752,14 +839,6 @@ const fpOn = $derived(fp && !(cq && cq.view)),
 closeOnBack(() => fpOn, closeFp);
 closeOnBack(() => fpCOn, () => (fpC = null));
 $effect(() => pillSet(mxPill));
-let heat = $state.raw(mxHeatLv);
-function nextHeat() {
-  const v = (heat + 1) % 3;
-  setMxHeatLv(v);
-  heat = v;
-  try { localStorage.setItem("mx.heat", String(v)); } catch { /* 저장 못 해도 지도는 그대로 */ }
-  try { C.map && mxHeatAll(C.map, "heatmap-intensity", mxHeatInt()); } catch { /* 지도가 정리된 뒤면 무시 */ }
-}
 </script>
 {#snippet ico(d, s = 20)}<svg
   viewBox="0 0 24 24"
@@ -800,7 +879,20 @@ function nextHeat() {
     lib === "ready"}<div
   class="mx-msg"><p>{#if empty}GPS 정보가 있는 사진만 지도에 나와요. 다른 사진은 타임라인에서 볼 수 있어요{:else}이 범위에는 위치가 있는 사진이 없어요{/if}</p></div>{/if}{/snippet}
 
-{#snippet chips()}<div class="mx-chips" role="toolbar" aria-label="지도 보기">{#if !cq}<button type="button" class={"mx-pc" + (tmOn ? " on" : "")} aria-pressed={tmOn} onclick={() => setView(tmOn ? "base" : "time")}>{tmOn ? "전체 기간" : "시간"}</button>{/if}<button type="button" class={"mx-pc" + (cq ? " on" : "")} aria-pressed={!!cq} onclick={() => setView(cq ? "base" : "country")}>나라 보기</button><button type="button" class="mx-pc" onclick={openFp}>발자취</button><button type="button" class="mx-pc" onclick={nextHeat}>{"히트맵 강도: " + MX_HEAT_NAME[heat]}</button></div>{/snippet}
+{#snippet vbtn()}<div class="mx-vwrap"><button
+    type="button"
+    class="mx-fab mx-vb"
+    aria-label="보기"
+    aria-haspopup="menu"
+    aria-expanded={vmOpen}
+    onclick={() => (vmOpen = !vmOpen)}>{@render ico("M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5", 22)}</button>{#if vmOpen}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><div
+      class="mx-vback"
+      onclick={() => (vmOpen = false)}></div><div class="mx-vmenu" role="menu">{#each VM as [k, l] (k)}<button
+          type="button"
+          role="menuitemradio"
+          aria-checked={vmCur === k}
+          onclick={() => setView(k)}><span>{l}</span>{#if vmCur === k}{@render ico("M5 12l5 5L20 7", 20)}{/if}</button>{/each}</div>{/if}</div>{#if fpick}<MxFilterPick onPick={flPick} onClose={() => (fpick = false)} />{/if}{/snippet}
+{#snippet flPill()}{#if fl}<button type="button" class="mx-flp" onclick={() => (fpick = true)}><span>{fl.label}</span> · 바꾸기</button>{/if}{/snippet}
 {#snippet panel()}<section
   {@attach attachRef(sheetR)}
   class={"mx-panel" + (desk ? " mx-side" : " mx-sheet mx-s" + sheet)}
@@ -830,7 +922,7 @@ function nextHeat() {
       class="mx-sbp-t">{text(sbl || "")}</span><i></i></div><div
     {@attach attachRef(bodyR)}
     class={"mx-body" + (!desk && sheet !== 2 ? " mx-lock" : "")}
-    onscroll={onBodyScroll}>{#if cq && !cq.view}<MxCqList {cq} {tz} onGo={cqFly} cols={mxCqColsOf(cq)} rows={fp} fpC={fpC} onFpC={(c) => (fpC = c)} />{:else}{@render grid()}{/if}{#if cq && !cq.view}{:else}{@render bodyMsg()}{/if}{#if pv &&
+    onscroll={onBodyScroll}>{#if cq && !cq.view && (desk || fp)}<MxCqList {cq} {tz} onGo={cqFly} cols={mxCqColsOf(cq)} rows={fp} fpC={fpC} onFpC={(c) => (fpC = c)} />{:else}{@render grid()}{/if}{#if cq && !cq.view && (desk || fp)}{:else}{@render bodyMsg()}{/if}{#if pv &&
         vis.length > 0 &&
         (pv.busy || vis.length >= 3e3)}<p
       class="mx-cap">{#if vis.length >= 3e3}여기까지 3,000장이에요{:else}{`${Number(vis.length).toLocaleString("ko-KR")}장 \xB7 더 불러오는 중…`}{/if}</p>{/if}{#if (!cq || cq.view) &&
@@ -845,21 +937,23 @@ function nextHeat() {
   class="mx-status"
   role="status"><i
     class="mx-spin"></i><p>지도를 준비하는 중</p></div>{/if}{/snippet}
-{#snippet mob()}{#if tmOn}<MxRange {tz} onWin={setTimeWin} />{/if}<button
+{#snippet mob()}{#if tmOn}<MxTime {tz} scrub={true} loadTc={tcLoad} onWin={setTimeWin} />{/if}<div
+    class="mx-fabs">{@render vbtn()}<button
+      type="button"
+      class="mx-fab mx-gps2"
+      aria-label="내 위치"
+      onclick={locate}>{@render ico("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3", 22)}</button></div>{#if cq && cq.st !== "ready"}<p
+    class="mx-cqn"
+    role="status">사진 위치를 세는 중이에요</p>{:else if cq && cqMode === "city" && cq.note}<p
+    class="mx-cqn"
+    role="status">{cq.note}</p>{/if}{@render flPill()}{#if cq && cq.st === "ready" && cq.sel && !pg}<button
     type="button"
-    class="mx-fab mx-gps2"
-    aria-label="내 위치"
-    onclick={locate}>{@render ico("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3", 22)}</button>{#if cq}<div
-    class="mx-rc">{#if cq.st !== "ready"}<p>사진 위치를 세는 중이에요</p>{:else if !cqCard}<b>{`${cq.L.w.all}개국 중 ${cq.L.c.length}개국`}</b><p>칠해진 곳을 누르면 그곳의 사진을 볼 수 있어요</p><div
-        class="pt-pills"><button type="button" class="pt-pill" onclick={openFp}>목록</button></div>{:else}<b>{text(cqCard.name)}</b><p>{`${mxNum(cqCard.n)}장${cqCard.cells != null ? ` · ${mxNum(cqCard.cells)}곳` : ""}`}</p><div
-        class="pt-pills"><button type="button" class="pt-pill on" onclick={() => cqFly({ name: cqCard.name, n: cqCard.n, id: cqCard.id, kr: !!cqCard.kr, yy: 0 })}>사진 보기</button>{#if !cqCard.kr}<button
-          type="button"
-          class="pt-pill"
-          onclick={() => { const it = cqCard; openFp(); fpC = { iso: it.iso || it.id, name: it.name, it }; }}>도시별</button>{/if}</div>{/if}</div>{:else if !pg && count > 0}<button
+    class="mx-xfab"
+    onclick={() => cqFly({ name: cq.sel.name, n: cq.sel.n, id: cq.sel.id, kr: !!cq.sel.kr, yy: 0 })}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span>{`${cq.sel.name} 사진 ${mxNum(cq.sel.n)}장`}</span></button>{:else if !pg && count > 0 && !(cq && cq.st !== "ready")}<button
     type="button"
     class="mx-xfab"
     onclick={() => (pgOpen = true)}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span>{`${loc ? "이곳의 사진" : "지도 범위의 사진"} ${mxNum(count)}장`}</span></button>{/if}{/snippet}
-{#snippet mxPill()}{#if tmOn && desk}<MxTime {tz} pill={true} onWin={setTimeWin} onClose={timeToggle} />{/if}{/snippet}
+{#snippet mxPill()}{#if tmOn && desk}<MxTime {tz} pill={true} loadTc={tcLoad} onWin={setTimeWin} onClose={timeToggle} />{/if}{/snippet}
 <div
   {@attach attachRef(rootR)}
   class={"mx-root" +
@@ -869,7 +963,7 @@ function nextHeat() {
         (fp || pg ? " mx-fpon" : "")}
   style={styleStr({ "--mx-top": top + "px", "--mx-split": split * 100 + "%" })}><div
     {@attach attachRef(mapR)}
-    class="mx-map"><MxMapCanvas onReady={ready} />{@render chips()}{#if !desk}{@render mob()}{/if}<div
+    class="mx-map"><MxMapCanvas onReady={ready} />{#if !desk}{@render mob()}{:else}{@render flPill()}{/if}<div
       class="mx-tools"><div
         class="mx-tools-r">{#if desk}<div
           class="mx-zoom"><button
@@ -878,7 +972,7 @@ function nextHeat() {
             onclick={() => zoomBy(1)}>{@render ico("M12 5v14M5 12h14")}</button><button
             type="button"
             aria-label="축소"
-            onclick={() => zoomBy(-1)}>{@render ico("M5 12h14")}</button></div>{/if}{#if desk}<button
+            onclick={() => zoomBy(-1)}>{@render ico("M5 12h14")}</button></div>{/if}{#if desk}{@render vbtn()}<button
           type="button"
           class="mx-fab"
           aria-label="내 위치"

@@ -8,10 +8,11 @@ import { mxCellsGeo } from "../../lib/core/map-country.js";
 /** @param {any} ctx Main.svelte 의 상태를 읽고 쓰는 묶음 (Main 의 ctx) */
 export function useTimeWindow(ctx) {
 function twKey() {
-    return ctx.C.tw ? ctx.C.tw.f + "|" + ctx.C.tw.t : "";
+    // 0.88.5: 태그·앨범 거르기도 같은 길로 (지도 API 의 tag=/album=)
+    return (ctx.C.tw ? ctx.C.tw.f + "|" + ctx.C.tw.t : "") + (ctx.C.fl ? "#" + ctx.C.fl.k : "");
   }
 function twQ() {
-    return ctx.C.tw ? { t_from: ctx.C.tw.f, t_to: ctx.C.tw.t } : {};
+    return { ...(ctx.C.tw ? { t_from: ctx.C.tw.f, t_to: ctx.C.tw.t } : {}), ...(ctx.C.fl ? ctx.C.fl.q : {}) };
   }
 function tcLoad() {
     if (ctx.mem.tc && ctx.mem.tc.sc === mxSc) return Promise.resolve(ctx.mem.tc);
@@ -197,5 +198,5 @@ function fitTime(w) {
       })
       .catch((e) => noted("지도 보이는 범위 확인", e));
   }
-  return { twKey, twQ, setTimeWin };
+  return { twKey, twQ, setTimeWin, tcLoad };
 }

@@ -34,9 +34,11 @@ export const MXT = {
   D: 864e5,
   zoomHold: 1350,
   zoomBy: 3,
-  minSpan: 864e5,
+  // 0.88.6 (앱 TimeScrub 과 같게): 날 단위 자료라 이틀보다 좁히지 않고, 최대 6단까지 확대
+  minSpan: 2 * 864e5,
+  maxLv: 6,
   winDiv: 20,
-  winMin: 6 * 36e5,
+  winMin: 864e5,
   winMax: 90 * 864e5,
   emitMs: 100,
   ease: 0.3,
@@ -92,8 +94,6 @@ export function mxtLabel(f, t, tz) {
     E = new Date(t - 1 + o);
   const ds = (x) =>
     `${x.getUTCFullYear()}.${z(x.getUTCMonth() + 1)}.${z(x.getUTCDate())}`;
-  if (t - f < 2 * MXT.D)
-    return `${ds(A)} ${z(A.getUTCHours())}시 ~ ${ds(A) === ds(E) ? "" : ds(E) + " "}${z(E.getUTCHours())}시`;
   return ds(A) === ds(E) ? ds(A) : `${ds(A)} ~ ${ds(E)}`;
 }
 

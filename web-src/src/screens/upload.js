@@ -23,7 +23,7 @@ export function install() {
     function el(t, c, x) { var e = D.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
     function fmt(n) { if (!isFinite(n)) return "-"; if (n < 1024) return n + " B"; if (n < 1048576) return Math.round(n / 1024) + " KB"; if (n < 1073741824) return (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + " MB"; return (n / 1073741824).toFixed(2) + " GB"; }
     function dur(s) { if (!isFinite(s) || s < 0) return ""; s = Math.round(s); if (s < 60) return s + "초"; if (s < 3600) return Math.floor(s / 60) + "분 " + (s % 60) + "초"; return Math.floor(s / 3600) + "시간 " + Math.floor(s % 3600 / 60) + "분"; }
-    var ERR = { 0: "네트워크가 끊겼어요", 401: "다시 로그인해 주세요", 403: "NAS에서 쓸 권한이 없어요", 404: "올리기가 꺼져 있거나 올릴 수 없는 폴더예요", 409: "같은 이름이 너무 많아요", 411: "파일 크기를 알 수 없어요", 415: "지원하지 않는 형식이에요", 422: "빈 파일이에요", 429: "서버가 바빠요", 502: "NAS에 연결하지 못했어요", 503: "NAS에 연결하지 못했어요" };
+    var ERR = { 0: "네트워크가 끊겼어요", 401: "다시 로그인해 주세요", 403: "NAS에서 쓸 권한이 없어요", 404: "올리기가 꺼져 있거나 올릴 수 없는 폴더예요", 409: "같은 이름이 너무 많아요", 411: "파일 크기를 알 수 없어요", 415: "지원하지 않는 형식이에요", 422: "빈 파일이에요", 429: "서버가 바빠요", 502: "NAS에 연결하지 못했어요", 503: "NAS에 연결하지 못했어요", 507: "용량 한도를 넘어요" };
     var jobs = [], seq = 0, running = 0, MAXC = 2, listeners = [];
     function emit() { listeners.forEach(function (f) { try { f(); } catch (e) {} }); chip(); }
     function live() { return jobs.filter(function (j) { return j.state === "wait" || j.state === "run"; }); }

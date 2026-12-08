@@ -1006,9 +1006,11 @@
           class="bx-ib{fav ? ' bx-fav' : ''}"
           onclick={() => {
             const was = id;
+            // 0.88.0 (앱과 같게): 서버 답을 기다리지 않고 누르는 순간 차오른다 (즐겨찾기 표시도 먼저 바뀐다)
+            favGo = fav ? null : was;
             gxFavToggle(id)
-              .then((on) => (favGo = on ? was : null, say(on ? "즐겨찾기에 추가했어요" : "즐겨찾기에서 해제했어요")))
-              .catch(() => say("즐겨찾기를 바꾸지 못했어요"));
+              .then((on) => say(on ? "즐겨찾기에 추가했어요" : "즐겨찾기에서 해제했어요"))
+              .catch(() => ((favGo = null), say("즐겨찾기를 바꾸지 못했어요")));
           }}
         >
           <span class="bx-heart{fav ? ' bx-heart-on' : ''}{fav && favGo === id ? ' bx-heart-go' : ''}" aria-hidden="true"

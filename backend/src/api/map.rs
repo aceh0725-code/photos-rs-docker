@@ -50,21 +50,84 @@ fn scope() -> String {
     SCOPE_SQL.replace("a.source_key", "p.source_key")
 }
 
-fn visible_sql() -> String {
-    format!(
-        " FROM map_points p \
-         JOIN user_folder_access u ON u.folder_id = p.folder_id AND u.user_id = %(uid)s AND u.allowed \
-              AND u.checked_at > now() - make_interval(secs => %(stale)s::float8) \
-         WHERE true {} ",
-        scope()
-    )
+
+/// 0.88.1: 지도 태그·앨범 거르기 (앱 "태그·앨범별 보기"). 하나만 고를 수 있다.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+enum Filt {
+    /// 내 태그 이름 (대소문자 무시)
+    Tag(String),
+    /// 앨범 번호와, 보는 사람이 주인인가
+    Album(i64, bool),
+}
+
+impl Filt {
+    fn key(f: &Option<Filt>) -> String {
+        match f {
+            None => String::new(),
+            Some(Filt::Tag(t)) => format!("t:{t}"),
+            Some(Filt::Album(a, o)) => format!("a:{a}:{o}"),
+        }
+    }
+    fn params(&self, params: &mut Vec<(String, Arg)>) {
+        match self {
+            Filt::Tag(t) => params.push(("ftag".into(), t.clone().into())),
+            Filt::Album(a, o) => {
+                params.push(("aid".into(), (*a).into()));
+                params.push(("owner".into(), (*o).into()));
+            }
+        }
+    }
+}
+
+/// tag= 또는 album= (둘 다면 422). 앨범은 멤버가 아니면 404 (있는지 알려 주지 않는다)
+async fn filt_of(ctx: &Ctx, conn: &Db, uid: i64) -> ApiResult<Option<Filt>> {
+    let tag = ctx.q("tag").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
+    let album = ctx.q_int_opt("album")?;
+    match (tag, album) {
+        (Some(_), Some(_)) => Err(ApiError::unprocessable("tag and album: choose one")),
+        (Some(t), None) => {
+            if t.chars().count() > 100 {
+                return Err(ApiError::unprocessable("tag: too long"));
+            }
+            Ok(Some(Filt::Tag(t)))
+        }
+        (None, Some(a)) => match super::albums::role_of(conn, a, uid).await? {
+            Some(role) => Ok(Some(Filt::Album(a, role == "owner"))),
+            None => Err(ApiError::not_found()),
+        },
+        (None, None) => Ok(None),
+    }
+}
+
+/// 보이는 지도 점. 거르기가 없으면 예전과 같다. 태그는 내 폴더 권한 + 내 태그, 앨범은 albums::map_ids_sql 의 규칙(폴더 권한 대신).
+fn from_sql(f: Option<&Filt>, with_scope: bool) -> String {
+    let sc = if with_scope { scope() } else { String::new() };
+    match f {
+        Some(Filt::Album(..)) => format!(" FROM map_points p WHERE p.asset_id IN {} {sc} ", super::albums::map_ids_sql()),
+        _ => {
+            let tag = if matches!(f, Some(Filt::Tag(_))) {
+                " AND p.asset_id IN (SELECT ft.asset_id FROM asset_tags ft JOIN tags t ON t.id = ft.tag_id WHERE t.user_id = %(uid)s AND lower(t.name) = %(ftag)s)"
+            } else {
+                ""
+            };
+            format!(
+                " FROM map_points p \
+                 JOIN user_folder_access u ON u.folder_id = p.folder_id AND u.user_id = %(uid)s AND u.allowed \
+                      AND u.checked_at > now() - make_interval(secs => %(stale)s::float8) \
+                 WHERE true {sc}{tag} "
+            )
+        }
+    }
 }
 
 const TIME_SQL: &str = " AND p.t >= %(tf)s AND p.t < %(tt)s";
-const BASE_GRID_SQL: &str = "SELECT floor(p.lat / %(f)s)::int, floor(p.lon / %(f)s)::int, floor(extract(epoch FROM p.t) / 3600)::int, p.source_key, \
-    count(*)::int, sum(p.lat), sum(p.lon) FROM map_points p \
-    JOIN user_folder_access u ON u.folder_id = p.folder_id AND u.user_id = %(uid)s AND u.allowed \
-    AND u.checked_at > now() - make_interval(secs => %(stale)s::float8) GROUP BY 1, 2, 3, 4";
+fn base_grid_sql(f: Option<&Filt>) -> String {
+    format!(
+        "SELECT floor(p.lat / %(f)s)::int, floor(p.lon / %(f)s)::int, floor(extract(epoch FROM p.t) / 3600)::int, p.source_key, \
+         count(*)::int, sum(p.lat), sum(p.lon) {} GROUP BY 1, 2, 3, 4",
+        from_sql(f, false)
+    )
+}
 
 pub fn cell_deg(level: i32) -> f64 {
     90.0 / 2f64.powi(level)
@@ -380,12 +443,17 @@ static STORE: LazyLock<Mutex<Store>> = LazyLock::new(|| {
     Mutex::new(Store { bases: HashMap::new(), locks: HashMap::new(), refreshing: Default::default(), grids: HashMap::new() })
 });
 
-async fn load_base(conn: &mut Db, uid: i64, stale: f64) -> anyhow::Result<Arc<Base>> {
+async fn load_base(conn: &mut Db, uid: i64, stale: f64, f: Option<&Filt>) -> anyhow::Result<Arc<Base>> {
     let t0 = Instant::now();
+    let sql = base_grid_sql(f);
+    let mut params: Vec<(String, Arg)> = vec![("f".into(), cell_deg(BASE_LEVEL).into()), ("uid".into(), uid.into()), ("stale".into(), stale.into())];
+    if let Some(f) = f {
+        f.params(&mut params);
+    }
     let rows = crate::tx!(conn, {
         conn.batch(&format!("SET LOCAL statement_timeout = {}", STATEMENT_TIMEOUT_MS * 3)).await?;
         conn.batch("SET LOCAL max_parallel_workers_per_gather = 0").await?;
-        Ok(conn.qn(BASE_GRID_SQL, vec![("f", cell_deg(BASE_LEVEL).into()), ("uid", uid.into()), ("stale", stale.into())]).await?)
+        Ok(conn.qn(&sql, params.iter().map(|(k, v)| (k.as_str(), v.clone())).collect()).await?)
     })?;
     let rows: Vec<_> = rows.iter().map(|r| (r.i64(0) as i32, r.i64(1) as i32, r.i64(2) as i32, r.s(3), r.i64(4), r.f64(5), r.f64(6))).collect();
     tracing::info!("map base built: user={uid} rows={} in {:.0}ms", rows.len(), t0.elapsed().as_secs_f64() * 1000.0);
@@ -441,7 +509,7 @@ async fn get_base(pool: &deadpool_postgres::Pool, conn: &mut Db, uid: i64, stale
                     let r: anyhow::Result<()> = async {
                         let _g = lock.lock().await;
                         let mut conn = crate::db::get(&pool).await?;
-                        let b = load_base(&mut conn, uid, stale).await?;
+                        let b = load_base(&mut conn, uid, stale, None).await?;
                         STORE.lock().unwrap().bases.insert(uid, b);
                         Ok(())
                     }
@@ -461,7 +529,7 @@ async fn get_base(pool: &deadpool_postgres::Pool, conn: &mut Db, uid: i64, stale
             return Ok(g);
         }
     }
-    let b = load_base(conn, uid, stale).await?;
+    let b = load_base(conn, uid, stale, None).await?;
     STORE.lock().unwrap().bases.insert(uid, b.clone());
     Ok(b)
 }
@@ -479,7 +547,30 @@ pub async fn get_grid(pool: &deadpool_postgres::Pool, conn: &mut Db, uid: i64, s
     Ok(g)
 }
 
+/// 0.88.1: 거른 지도의 격자. 고를 때마다 다시 세지 않게 잠깐(GRID_TTL) 둔다. 계정·거르기·보기 범위마다 하나
+static FGRIDS: LazyLock<Mutex<HashMap<(i64, String, Option<Vec<String>>), Arc<Grid>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+async fn grid_for(pool: &deadpool_postgres::Pool, conn: &mut Db, uid: i64, stale: f64, skeys: Option<Vec<String>>, f: &Option<Filt>) -> anyhow::Result<Arc<Grid>> {
+    let Some(fl) = f else { return get_grid(pool, conn, uid, stale, skeys).await };
+    let key = (uid, Filt::key(f), skeys.clone());
+    if let Some(g) = FGRIDS.lock().unwrap().get(&key) {
+        let age = g.built.elapsed().as_secs_f64();
+        if age < crate::authz::cache_ttl(GRID_TTL) && age <= crate::authz::since_access_change() {
+            return Ok(g.clone());
+        }
+    }
+    let base = load_base(conn, uid, stale, Some(fl)).await?;
+    let g = Arc::new(grid_from(base, &skeys));
+    let mut m = FGRIDS.lock().unwrap();
+    if m.len() >= 64 {
+        m.clear();
+    }
+    m.insert(key, g.clone());
+    Ok(g)
+}
+
 pub fn reset_grids() {
+    FGRIDS.lock().unwrap().clear();
     {
         let mut s = STORE.lock().unwrap();
         s.bases.clear();
@@ -607,9 +698,10 @@ async fn clusters(ctx: Ctx) -> ApiResult {
     let stale = ctx.st.settings.authz_list_max_stale_seconds;
     let skeys = ctx.scope_keys();
     let tw = time_window(&ctx)?;
+    let filt = filt_of(&ctx, &conn, session.user_id).await?;
     let (cells, truncated, source);
     if zoom < DIRECT_FROM_ZOOM {
-        let g = get_grid(&ctx.st.pool, &mut conn, session.user_id, stale, skeys).await?;
+        let g = grid_for(&ctx.st.pool, &mut conn, session.user_id, stale, skeys, &filt).await?;
         let src = match tw {
             None => g.level(lv),
             Some((tf, tt)) => g.window(lv, (tf.timestamp() as f64 / HOUR as f64).floor() as i64, ((tt.timestamp_micros() as f64 / 1e6) / HOUR as f64).ceil() as i64),
@@ -625,8 +717,9 @@ async fn clusters(ctx: Ctx) -> ApiResult {
             spans.push(*e);
         }
         let key = format!(
-            "c|{}|{}|{:?}|{}|{}|{}|{limit}",
+            "c|{}|{}|{}|{:?}|{}|{}|{}|{limit}",
             session.user_id,
+            Filt::key(&filt),
             skeys.as_ref().map(|k| k.join(",")).unwrap_or_else(|| "all".into()),
             tw.map(|(a, b)| (a.timestamp_micros(), b.timestamp_micros())),
             lv,
@@ -645,6 +738,9 @@ async fn clusters(ctx: Ctx) -> ApiResult {
                     ("n".into(), b.n.into()),
                     ("lim".into(), (limit + 1).into()),
                 ];
+                if let Some(f) = &filt {
+                    f.params(&mut params);
+                }
                 if let Some((tf, tt)) = tw {
                     params.push(("tf".into(), tf.into()));
                     params.push(("tt".into(), tt.into()));
@@ -653,7 +749,7 @@ async fn clusters(ctx: Ctx) -> ApiResult {
                 let sql = format!(
                     "SELECT count(*)::int, avg(p.lat), avg(p.lon) {}{} AND p.lat BETWEEN %(s)s AND %(n)s AND {lon} \
                      GROUP BY floor(p.lat / %(f)s), floor(p.lon / %(f)s) ORDER BY 1 DESC LIMIT %(lim)s",
-                    visible_sql(),
+                    from_sql(filt.as_ref(), true),
                     if tw.is_some() { TIME_SQL } else { "" }
                 );
                 let rows = run(&mut conn, &sql, params, false).await?;
@@ -680,7 +776,8 @@ async fn clusters(ctx: Ctx) -> ApiResult {
 async fn time_cells(ctx: Ctx) -> ApiResult {
     let mut conn = ctx.db().await?;
     let session = ctx.require_session(&conn).await?;
-    let g = get_grid(&ctx.st.pool, &mut conn, session.user_id, ctx.st.settings.authz_list_max_stale_seconds, ctx.scope_keys()).await?;
+    let filt = filt_of(&ctx, &conn, session.user_id).await?;
+    let g = grid_for(&ctx.st.pool, &mut conn, session.user_id, ctx.st.settings.authz_list_max_stale_seconds, ctx.scope_keys(), &filt).await?;
     drop(conn);
     let d = tokio::task::spawn_blocking(move || g.day_cells()).await.map_err(|e| ApiError::from(anyhow::anyhow!(e)))?;
     Ok(json_with(
@@ -752,14 +849,16 @@ async fn photos(ctx: Ctx) -> ApiResult {
     let session = ctx.require_session(&conn).await?;
     let skeys = ctx.scope_keys();
     let tw = time_window(&ctx)?;
+    let filt = filt_of(&ctx, &conn, session.user_id).await?;
     let mut spans = Vec::new();
     for (w, e) in &b.spans {
         spans.push(*w);
         spans.push(*e);
     }
     let key = format!(
-        "p|{}|{}|{:?}|{}|{}|{limit}|{}",
+        "p|{}|{}|{}|{:?}|{}|{}|{limit}|{}",
         session.user_id,
+        Filt::key(&filt),
         skeys.as_ref().map(|k| k.join(",")).unwrap_or_else(|| "all".into()),
         tw.map(|(a, b)| (a.timestamp_micros(), b.timestamp_micros())),
         fkey(&[b.s, b.n]),
@@ -778,10 +877,13 @@ async fn photos(ctx: Ctx) -> ApiResult {
                 ("lim".into(), (limit + 1).into()),
                 ("skeys".into(), skeys.clone().into()),
             ];
+            if let Some(f) = &filt {
+                f.params(&mut params);
+            }
             let est = if tw.is_some() {
                 COORD_PATH_MAX + 1
             } else {
-                let g = get_grid(&ctx.st.pool, &mut conn, session.user_id, stale, skeys.clone()).await?;
+                let g = grid_for(&ctx.st.pool, &mut conn, session.user_id, stale, skeys.clone(), &filt).await?;
                 estimate(&g, &b)
             };
             let lon = lon_sql(&b.spans, &mut params);
@@ -792,12 +894,12 @@ async fn photos(ctx: Ctx) -> ApiResult {
                 params.push(("tt".into(), tt.into()));
             }
             if let Some((at, aid)) = after {
-                wh.push_str(" AND (p.t, p.asset_id) < (%(at)s, %(aid)s)");
+                wh.push_str(" AND (p.t, p.asset_id) < (%(at)s, %(caid)s)");
                 params.push(("at".into(), at.into()));
-                params.push(("aid".into(), aid.into()));
+                params.push(("caid".into(), aid.into()));
             }
             let order = " ORDER BY p.t DESC, p.asset_id DESC LIMIT %(lim)s";
-            let photos_sql = format!("SELECT p.asset_id, p.t, p.lat, p.lon {}", visible_sql());
+            let photos_sql = format!("SELECT p.asset_id, p.t, p.lat, p.lon {}", from_sql(filt.as_ref(), true));
             let prow = if est <= COORD_PATH_MAX {
                 let sql = photos_sql.replacen(
                     "FROM map_points p",

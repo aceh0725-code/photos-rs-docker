@@ -26,4 +26,4 @@
 | touch-guard / extras / motion | 관성 스크롤 튐 방지·맨 위로 고정 / 속도 측정·로그인 실패 이유 / 공용 핀치 설정·날아가는 애니메이션(`GxMod`) |
 | boot | 불러오기만으로 동작하는 모듈(전역 이벤트, `sh` 에 값 달기)을 시작할 때 한꺼번에 불러옴 |
 
-주의: `export let` 값은 가져온 쪽에서 바꿀 수 없다. 바꿔야 하면 그 모듈에 `setXxx` 함수를 둔다 (`setMxHeatLv`, `setMxCqYf`).
+주의: `export let` 값은 가져온 쪽에서 바꿀 수 없다. 바꿔야 하면 그 모듈에 `setXxx` 함수를 둔다 (`setMxCqYf`).

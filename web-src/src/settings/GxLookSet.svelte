@@ -4,7 +4,6 @@
   import { text } from "../lib/dom.js";
   import { watch } from "../lib/hooks.svelte.js";
   import { hereOn, hereSet } from "../lib/core/here.js";
-  import { mxHeatLv, setMxHeatLv, mxHeatAll, mxHeatInt } from "../lib/core/map-heat.js";
 let { part = "look" } = $props();
 let th2 = $state.raw((() => {
       try {
@@ -16,19 +15,7 @@ let th2 = $state.raw((() => {
 const setTh = (v) => { th2 = typeof v === "function" ? v(th2) : v; };
 let _s0 = $state.raw(0);
 const fh2 = (v) => { _s0 = typeof v === "function" ? v(_s0) : v; };
-// 0.61.0 (사용자 요청): 지도 메뉴에 있던 "히트맵 강도" 를 여기로. 지도가 열려 있으면 바로 다시 칠한다.
-let heat = $state.raw(mxHeatLv);
-const setHeat = (k) => {
-    const v = +k;
-    setMxHeatLv(v);
-    heat = v;
-    try {
-      localStorage.setItem("mx.heat", String(v));
-    } catch { /* 의도: 저장소를 쓸 수 없는 환경(사생활 보호 모드 등)이면 건너뜀 */ }
-    try {
-      sh.mxMap && mxHeatAll(sh.mxMap, "heatmap-intensity", mxHeatInt());
-    } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
-  };
+// 0.88.2 (앱과 같게): 지도 히트맵 강도는 "보통"으로 고정하고 조정 칸을 없앴다
 const lg = $derived(sh.gxLangSetting ? sh.gxLangSetting() : "system");
 
 
@@ -80,17 +67,7 @@ const setTheme = (v) => {
               fh2((x) => x + 1);
             }}><span
         class="gs-sw-k"
-        aria-hidden="true"></span></button></div></div><div
-  class="gs-sec"><span>지도</span></div><div
-  class="gs-rows"><div
-    class="gs-row gs-segrow"><div
-      class="gx-col"><span
-        class="gs-k">지도 히트맵 강도</span><span
-        class="gs-sm">지도에서 사진이 모인 곳을 칠하는 색의 진하기</span></div>{@render seg(String(heat), [
-            ["0", "낮음"],
-            ["1", "보통"],
-            ["2", "높음"],
-          ], setHeat)}</div></div>{:else}<div
+        aria-hidden="true"></span></button></div></div>{:else}<div
   class="gs-rows"><div
     class="gs-row gs-col">{@render seg(lg, [
             ["system", "시스템"],

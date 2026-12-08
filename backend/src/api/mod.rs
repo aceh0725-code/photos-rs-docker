@@ -46,6 +46,7 @@ pub mod folder_ops;
 pub mod saver;
 pub mod discover_home;
 pub mod move_ops;
+pub mod quota;
 pub mod upload;
 pub mod upload_links;
 pub mod util;
@@ -333,6 +334,7 @@ pub fn router(st: St) -> Router {
         .merge(tags::routes())
         .merge(exif::routes())
         .merge(upload::routes())
+        .merge(quota::routes())
         .merge(delete::routes())
         .merge(folder_ops::routes())
         .merge(saver::routes())

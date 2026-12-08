@@ -67,7 +67,7 @@ $effect.pre(() => {
 {#if cq.st !== "ready"}<div
   class="mx-cql"><p
     class="mx-cq-hint">{rows ? "사진 위치를 세는 중이에요" : "불러오는 중…"}</p></div>{:else if rows}<div
-  class="mx-cql mx-fp">{#if yrs.length > 1}<div class="mx-fpy" role="group" aria-label="방문한 해">{#each [0, ...yrs] as y (y)}<button type="button" class={y === yf ? "on" : ""} onclick={() => setYf(y)}>{y ? y + "년" : "전체"}</button>{/each}</div>{/if}{#if fpC}{@render fpRow("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z", `${fpC.name} 사진 모두 보기`, "", () => onGo({ ...fpC.it, yy: yf }))}{#if !fpAll.length}<p class="mx-cq-hint">{cq.fetch ? "도시 경계를 받는 중이에요. 잠시 뒤 다시 확인해 주세요" : "이 나라의 도시 경계는 아직 없어요"}</p>{/if}{:else if cq.L.w}<p class="mx-fps">{`${cq.L.w.all}개국 중 ${fpArr.length}개국`}</p>{/if}{#if fpAll.length && !fpArr.length}<p class="mx-cq-hint">위치가 있는 사진이 없어요</p>{/if}{#each fpArr as it (it.key)}{@render fpRow(pin, it.name, yf ? `${yf}년에 방문` : `${Number(it.n).toLocaleString("ko-KR")}장 · ${Number(it.cells).toLocaleString("ko-KR")}곳`, () => (fpC ? onGo({ ...it, yy: yf }) : onFpC({ iso: it.iso, name: it.name, it })))}{/each}</div>{:else}<div
+  class="mx-cql mx-fp">{#if yrs.length > 1}<div class="mx-fpy" role="group" aria-label="방문한 해">{#each [0, ...yrs] as y (y)}<button type="button" class={y === yf ? "on" : ""} onclick={() => setYf(y)}>{y ? y + "년" : "전체"}</button>{/each}</div>{/if}{#if fpC}{@render fpRow("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z", `${fpC.name} 사진 모두 보기`, "", () => onGo({ ...fpC.it, yy: yf }))}{#if !fpAll.length}<p class="mx-cq-hint">{cq.note && cq.note.startsWith("도시 경계를 받는") ? "도시 경계를 받는 중이에요. 잠시 뒤 다시 확인해 주세요" : "이 나라의 도시 경계는 아직 없어요"}</p>{/if}{:else if cq.L.w}<p class="mx-fps">{`${cq.L.w.all}개국 중 ${fpArr.length}개국`}</p>{/if}{#if fpAll.length && !fpArr.length}<p class="mx-cq-hint">위치가 있는 사진이 없어요</p>{/if}{#each fpArr as it (it.key)}{@render fpRow(pin, it.name, yf ? `${yf}년에 방문` : `${Number(it.n).toLocaleString("ko-KR")}장 · ${Number(it.cells).toLocaleString("ko-KR")}곳`, () => (fpC ? onGo({ ...it, yy: yf }) : onFpC({ iso: it.iso, name: it.name, it })))}{/each}</div>{:else}<div
   class="mx-cql">{#if tab === "c" &&
       cq.L.w}<p
     class="mx-cq-sum">{"전 세계 "}<b>{`${cq.L.w.total}개국 중 ${cq.L.w.n}개국`}</b>{#if cq.L.w.o > 0}{` \xB7 그 밖의 지역 ${cq.L.w.o}곳`}{/if}</p>{/if}{#if yrs.length > 0}<div
@@ -80,8 +80,8 @@ $effect.pre(() => {
       title={noFalse(y
                 ? `${y}년 위치 사진 ${Number(cq.yc[y]).toLocaleString("ko-KR")}장`
                 : "")}
-      onclick={() => setYf(y)}>{#if y}{String(y)}{:else}전체{/if}</button>{/each}</div>{/if}{#if cq.fetch}<p
-    class="mx-cq-hint">{`도시 경계 받는 중 ${cq.fetch.done}/${cq.fetch.total}…`}</p>{/if}{#if !cq.fetch &&
+      onclick={() => setYf(y)}>{#if y}{String(y)}{:else}전체{/if}</button>{/each}</div>{/if}{#if cq.note}<p
+    class="mx-cq-hint">{cq.note}</p>{/if}{#if !cq.note &&
       cq.bad &&
       cq.bad.length > 0}<p
     class="mx-cq-hint">{`${cq.bad.slice(0, 2).join("\xB7")}${cq.bad.length > 2 ? " 등" : ""} 도시 경계는 아직 없어요. 나라 단위로는 모두 표시돼요`}</p>{/if}{#if !arr.length}<p

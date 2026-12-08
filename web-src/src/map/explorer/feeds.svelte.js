@@ -47,9 +47,10 @@ function makeFeeds() {
         ctx.C.data.hmax = hx;
         const geo = mxCellsGeo(ctx.C.cells);
         ctx.C.data.cells = geo;
-        ctx.mem.cellsData = { cells: ctx.C.cells, lv: r.lv, bx: r.bx, sc: mxSc };
+        // 거른 칸(태그·앨범)은 다음에 지도를 열 때 쓰지 않는다
+        if (!ctx.C.fl) ctx.mem.cellsData = { cells: ctx.C.cells, lv: r.lv, bx: r.bx, sc: mxSc };
         ctx.C.stale = false;
-        !ctx.C.tw && mxCellsSave(ctx.mem.cellsData);
+        !ctx.C.tw && !ctx.C.fl && mxCellsSave(ctx.mem.cellsData);
         const m = ctx.C.map;
         if (m && m.getSource("mx-cells")) mxHeatSwap(m, ctx.C.data, geo, hx);
         {
@@ -71,6 +72,7 @@ function makeFeeds() {
           }
         }
         ctx.updApprox();
+        ctx.onCells && ctx.onCells();
       },
       () => {},
     );

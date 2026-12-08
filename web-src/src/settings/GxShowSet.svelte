@@ -6,7 +6,6 @@
   import { apiFetch } from "../lib/core/net.js";
   import { gxScope, gxScopeSet } from "../lib/core/session.js";
   import { fxPlace } from "../lib/core/folders.js";
-  import { notice } from "../lib/snack.js";
 
   let secs = $state.raw(null);
   let err = $state(false);
@@ -29,7 +28,6 @@
   function flip(k) {
     const on = new Set(onKeys);
     if (on.has(k)) {
-      if (on.size <= 1) return notice("폴더를 하나는 켜 두어야 해요");
       on.delete(k);
     } else on.add(k);
     const v = on.size === secs.length ? "all" : "keys:" + secs.map((x) => x.key).filter((x) => on.has(x)).join(",");
