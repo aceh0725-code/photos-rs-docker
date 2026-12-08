@@ -154,11 +154,11 @@ async fn folder_bodies(st: &St, s: &AppSession, first: &[i64]) -> anyhow::Result
             .collect()
     };
     for fid in first.iter().chain(kids.iter()).copied() {
-        let key = folders::contents_key(s.user_id, fid, 0, 100, "name", "asc", "name", "asc", "all", "all", "", None);
+        let key = folders::contents_key(s.user_id, fid, 0, 100, "name", "asc", "name", "asc", "all", "all", "", false, None);
         if folders::body_get(&key).is_some() {
             continue;
         }
-        match folders::contents_body(st, s, None, fid, 0, 100, "name", "asc", "name", "asc", "all", "all", None).await {
+        match folders::contents_body(st, s, None, fid, 0, 100, "name", "asc", "name", "asc", "all", "all", None, false).await {
             Ok(body) => {
                 if body["complete"] == J::Bool(true) {
                     folders::body_put(key, body);

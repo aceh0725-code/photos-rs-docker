@@ -29,7 +29,7 @@ $effect(() => {
 // 선택 모드는 공통 모듈(long-press.js)이 맡는다. 앨범에서만 필요한 "앨범에서 빼기"를 ⋮ 메뉴에 끼워 넣는다
 $effect(() => {
   if (!canEdit) return;
-  sh.gxSelExtra = () => [{ label: "앨범 커버로 설정", icon: "album", f: (ids, clear) => setCover(ids, clear) }, { label: "앨범에서 빼기", icon: "minus", danger: true, f: (ids, clear) => removeSel(ids, clear) }];
+  sh.gxSelExtra = () => [{ label: "앨범에서 빼기", icon: "minus", f: (ids, clear) => removeSel(ids, clear) }, { label: "앨범 커버", icon: "album", f: (ids, clear) => setCover(ids, clear) }];
   return () => { if (sh.gxSelExtra) sh.gxSelExtra = null; };
 });
 const pre = $derived(axMem.det.get(id));
@@ -206,12 +206,14 @@ const setCover = (ids, clear) => {
 
 const removeSel = (ids, clear) => {
     if (!ids || !ids.length) return;
-    // 한 번에 여러 장이 빠지니 한 번 확인한다 (원본은 그대로이고 다시 담을 수 있다)
-    if (ids.length > 1 && !confirm(`앨범에서 ${ids.length.toLocaleString("ko-KR")}장을 뺄까요? 원본 파일은 그대로예요.`)) return;
+    // 0.88.9 (앱과 같게): 늘 한 번 확인한다 (원본은 그대로이고 다시 담을 수 있다)
+    sh.GxFt.sure("앨범에서 빼기", `${ids.length.toLocaleString("ko-KR")}장을 이 앨범에서 빼요. 사진 파일은 지우지 않아요.`, "빼기", () => removeNow(ids, clear));
+  };
+const removeNow = (ids, clear) => {
     setBusy(true);
     axApi(`/api/albums/${id}/items/remove`, "POST", { asset_ids: ids })
       .then(() => {
-        snack(`앨범에서 ${ids.length}개를 뺐어요 · 원본은 그대로`, {
+        snack(`${ids.length.toLocaleString("ko-KR")}장을 앨범에서 뺐어요`, {
           onAction: () => axApi(`/api/albums/${id}/items`, "POST", { asset_ids: ids }).then(() => refresh()),
           doneMsg: "다시 담았어요",
         });

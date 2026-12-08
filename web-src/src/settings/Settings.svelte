@@ -16,11 +16,8 @@
   import GxLookSet from "../settings/GxLookSet.svelte";
   import GxDevices from "../settings/GxDevices.svelte";
   import GxProfile from "../settings/GxProfile.svelte";
-  import GxQuotaBar from "../settings/GxQuotaBar.svelte";
-  import GxQuotas from "../settings/GxQuotas.svelte";
   import GxLinkAddr from "../settings/GxLinkAddr.svelte";
   import GxShowSet from "../settings/GxShowSet.svelte";
-  import GxUpSet from "../settings/GxUpSet.svelte";
   import GxSaver from "../settings/GxSaver.svelte";
   import GxStatus from "../settings/GxStatus.svelte";
 let { session, onBack, onLogout } = $props();
@@ -36,7 +33,6 @@ const setErr = (v) => { err = typeof v === "function" ? v(err) : v; };
 let dev = $state.raw(null);
 const setDev = (v) => { dev = typeof v === "function" ? v(dev) : v; };
 let devWhy = $state.raw("");
-let devMid = $state.raw(null);
 let devB = $state.raw(null);
 const setDevB = (v) => { devB = typeof v === "function" ? v(devB) : v; };
 let pg = $state.raw(null);
@@ -96,13 +92,17 @@ function cnt() {
       // 0.72.13: 0개일 때 이유를 함께 보여 준다 (서비스 워커 미연결·읽기 실패·저장소 한도)
       const sw = navigator.serviceWorker;
       devWhy = !sw ? "이 브라우저는 서비스 워커를 쓸 수 없어 썸네일을 저장하지 못해요." : !sw.controller ? "서비스 워커가 아직 이 화면을 맡지 않았어요. 한 번 새로고침하면 그때부터 저장돼요." : "";
-      caches.open("gallery-mid").then((m) => m.keys()).then((k) => (devMid = k.length), () => (devMid = null));
-      est().then((v) => v && setDevB((x) => (x == null ? v : x)));
       caches
         .open("gallery-thumbs")
         .then(async (c) => {
           const ks = await c.keys();
           setDev(ks.length);
+          // 0.88.9 (앱처럼 한 줄): 브라우저가 캐시 전체 크기를 알려 주면 그것(썸네일·중간 크기 사진 모두), 아니면 썸네일 몇 장으로 어림
+          const all = await est();
+          if (all) {
+            setDevB(all);
+            return;
+          }
           if (!ks.length) {
             setDevB(0);
             return;
@@ -178,7 +178,6 @@ const fb = (n) =>
             ? Math.round(n / 1e6) + " MB"
             : Math.round(n / 1e3) + " KB";
 
-const num = (n) => n.toLocaleString("ko-KR");
 
 </script>
 {#snippet secList(setPg)}<div class="gs-list">{#each SEC as x, i (x[0])}{#if i === 0 || x[3] !== SEC[i - 1][3]}<div class="gs-lg">{x[3]}</div>{/if}<button type="button" class="gs-lrow" onclick={() => setPg(x[0])}><span class="gs-li"><Icon d={x[4]} size={20} /></span><span class="gx-col"><span class="gs-lt">{x[1]}</span><span class="gs-ld">{x[2]}</span></span><svg class="gs-chev" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>{/each}</div>{/snippet}
@@ -211,20 +210,16 @@ const num = (n) => n.toLocaleString("ko-KR");
       aria-label="다시 받기"
       onclick={stGo}>{@render svg("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7", 22)}</button>{:else}<span
       class="gs-sp"></span>{/if}</header>{#key pg || "list"}<div
-    class="gs-body">{#if pg == null}<GxProfile className="gs-prof" {session} {onLogout} onMsg={(m) => notice(m)} /><GxQuotaBar />{/if}{#if pg === "status"}<GxStatus {st} {err} />{/if}{#if pg === "device"}<div
+    class="gs-body">{#if pg == null}<GxProfile className="gs-prof" {session} {onLogout} onMsg={(m) => notice(m)} />{/if}{#if pg === "status"}<GxStatus {st} {err} />{/if}{#if pg === "device"}<div
   class="gs-sec"><span>이 기기에 저장된 것</span></div><div
   class="gs-rows"><div
     class="gs-row"><div
       class="gx-col"><span
-        class="gs-k">저장된 썸네일</span><span
-        class="gs-sm">{#if dev == null}확인하는 중{:else}{`${num(dev)}개 \xB7 ${devB == null ? "계산 중" : devB < 0 ? "크기 확인 불가" : "약 " + fb(devB)}`}{/if}</span>{#if dev === 0 && devWhy}<span class="gs-sm">{devWhy}</span>{/if}</div><button
+        class="gs-k">저장된 썸네일·동영상</span><span
+        class="gs-sm">{#if dev == null || devB == null}확인하는 중{:else if devB < 0}크기 확인 불가{:else}{"약 " + fb(devB)}{/if}</span>{#if dev === 0 && devWhy}<span class="gs-sm">{devWhy}</span>{/if}</div><button
       type="button"
       class="gs-act"
-      onclick={clr}>캐시 비우기</button></div>{#if devMid != null}<div
-    class="gs-row"><div
-      class="gx-col"><span
-        class="gs-k">저장된 중간 크기 사진</span><span
-        class="gs-sm">{`${num(devMid)}개 (사진 크게 볼 때 쓰는 것, 최대 500개)`}</span></div></div>{/if}</div>{/if}{#if pg === "look"}<GxLookSet part="look" /><div
+      onclick={clr}>캐시 비우기</button></div></div>{/if}{#if pg === "look"}<GxLookSet part="look" /><div
   class="gs-sec"><span>영상 재생</span></div><div
   class="gs-rows"><div
     class="gs-row"><div
@@ -251,7 +246,7 @@ const num = (n) => n.toLocaleString("ko-KR");
                     sh.gvBindM && sh.gvBindM(el);
                   })}><span
         class="gs-sw-k"
-        aria-hidden="true"></span></button></div></div>{/if}{#if pg === "lang"}<GxLookSet part="lang" />{/if}{#if pg === "diag"}<GxDiagSet />{/if}{#if pg === "linkaddr"}<GxLinkAddr />{/if}{#if pg === "show"}<GxShowSet />{/if}{#if pg === "upload"}<GxUpSet />{/if}{#if pg === "saver"}<GxSaver tz={session.timezone} />{/if}{#if pg === "account"}{#if gxAcc}<GxAccounts {session} />{/if}{#if session.is_admin}<GxQuotas />{/if}<div
+        aria-hidden="true"></span></button></div></div>{/if}{#if pg === "lang"}<GxLookSet part="lang" />{/if}{#if pg === "diag"}<GxDiagSet />{/if}{#if pg === "linkaddr"}<GxLinkAddr />{/if}{#if pg === "show"}<GxShowSet />{/if}{#if pg === "saver"}<GxSaver tz={session.timezone} />{/if}{#if pg === "account"}{#if gxAcc}<GxAccounts {session} />{/if}<div
   class="gs-sec"><span>로그인된 기기</span></div><GxDevices local={!!session.local_account} />{/if}{#if pg === "about"}<div
   class="gs-rows"><div
     class="gs-row"><span

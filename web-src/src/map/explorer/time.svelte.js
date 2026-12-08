@@ -160,7 +160,7 @@ function tcShow(w, final) {
 function setTimeWin(w, final) {
     ctx.C.tw = w;
     ctx.C.data.twOn = !!w;
-    ctx.C.data.hOp = w ? 0.4 : 0.86;
+    ctx.C.data.hOp = 0.8; // 0.88.9 (사용자 결정: 앱과 같게): 시간 보기에서도 흐리게 하지 않는다
     {
       const m = ctx.C.map;
       if (m && m.getLayer("mx-heat")) {

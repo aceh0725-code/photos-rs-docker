@@ -192,5 +192,23 @@ export async function mxPlacePins(map, pins, accent, qs) {
     await draw(known);
   }
 }
+/**
+ * 여행 경로의 머문 곳 핀 (0.88.9, 앱 MapPins.placeStops 와 같게): 첫 사진 + 장수 뱃지. 속성 si = 머문 곳 번호
+ * stops: [{ lat, lon, items: [사진…] }]
+ */
+export async function mxPlaceStops(map, stops, accent) {
+  const my = ++tok, dpr = Math.min(3, window.devicePixelRatio || 1), feats = [];
+  for (let i = 0; i < stops.length; i++) {
+    const s = stops[i], it = s.items[0], name = `pin:${it.id}:${s.items.length}`;
+    if (!map.hasImage(name)) {
+      const im = await loadImg(it.id);
+      if (my !== tok) return;
+      if (!map.hasImage(name)) map.addImage(name, drawPin(im, s.items.length, accent, dpr), { pixelRatio: dpr });
+    }
+    feats.push({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] }, properties: { img: name, n: s.items.length, si: i } });
+  }
+  const fc = { type: "FeatureCollection", features: feats }, js = JSON.stringify(fc), src = map.getSource("mx-pins");
+  js !== last && src && (src.setData(fc), (last = js));
+}
 /** 그리던 핀을 멈춘다 (보기를 바꿀 때) */
 export const mxPinsStop = () => void ++tok;

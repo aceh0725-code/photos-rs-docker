@@ -452,7 +452,8 @@ const filtered = $derived(prefs.kind !== "all" ||
     prefs.fsort !== "name" ||
     prefs.forder !== "asc" ||
     prefs.sort !== "name" ||
-    prefs.order !== "asc");
+    prefs.order !== "asc" ||
+    prefs.deep === "1");
 
 $effect.pre(() => {
   stackR.current = stack;
@@ -646,7 +647,12 @@ closeOnBack(() => srch, () => { srch = false; setQ(""); });
     class="fx-lab">종류</p><div
     class="fx-seg"
     style="--n:4">{@render chip(prefs.kind === "all", "전체", () =>
-              setPrefs({ ...prefs, kind: "all" }))}{#each FX_KIND.slice(1) as [k, l]}{@render chip(prefs.kind === k, l, () => setPrefs({ ...prefs, kind: k }))}{/each}</div><p
+              setPrefs({ ...prefs, kind: "all" }))}{#each FX_KIND.slice(1) as [k, l]}{@render chip(prefs.kind === k, l, () => setPrefs({ ...prefs, kind: k }))}{/each}</div>{#if d && d.can_deep}<p
+    class="fx-lab">사진 범위</p><div
+    class="fx-seg"
+    style="--n:2">{@render chip(prefs.deep !== "1", "이 폴더만", () =>
+              setPrefs({ ...prefs, deep: "0" }))}{@render chip(prefs.deep === "1", "하위 폴더 포함", () =>
+              setPrefs({ ...prefs, deep: "1" }))}</div>{/if}<p
     class="fx-lab">폴더 정렬</p><div
     class="fx-seg fx-g3">{#each FX_FSORT as [k, l]}{@render chip(prefs.fsort === k, l, () =>
                 setPrefs({ ...prefs, fsort: k }))}{/each}</div><p

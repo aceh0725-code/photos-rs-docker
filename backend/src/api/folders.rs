@@ -593,9 +593,9 @@ pub fn file_items(rows: &[tokio_postgres::Row]) -> Vec<J> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn contents_key(uid: i64, fid: i64, offset: i64, limit: i64, sort: &str, order: &str, fsort: &str, forder: &str, kind: &str, show: &str, q: &str, skeys: Option<&Vec<String>>) -> String {
+pub fn contents_key(uid: i64, fid: i64, offset: i64, limit: i64, sort: &str, order: &str, fsort: &str, forder: &str, kind: &str, show: &str, q: &str, deep: bool, skeys: Option<&Vec<String>>) -> String {
     format!(
-        "c|{uid}|{fid}|{offset}|{limit}|{sort}|{order}|{fsort}|{forder}|{kind}|{show}|{q}|{}",
+        "c|{uid}|{fid}|{offset}|{limit}|{sort}|{order}|{fsort}|{forder}|{kind}|{show}|{q}|{deep}|{}",
         skeys.map(|k| k.join(",")).unwrap_or_default()
     )
 }
@@ -618,6 +618,8 @@ async fn contents(Path(folder_id): Path<String>, ctx: Ctx) -> ApiResult {
     let kind = ctx.q("kind").unwrap_or_else(|| "all".into());
     let show = ctx.q("show").unwrap_or_else(|| "all".into());
     let q = ctx.q("q");
+    // 0.88.9 (앱 0.21.22): deep=1 이면 files 에 하위 폴더 전체의 사진·동영상까지 (folders 는 그대로 바로 아래만)
+    let deep = ctx.q("deep").as_deref() == Some("1");
     if !pat_ok(&order, &["asc", "desc"]) || !pat_ok(&forder, &["asc", "desc"]) || !pat_ok(&kind, &["all", "photo", "video"]) || !pat_ok(&show, &["all", "folders", "files"]) {
         return Err(ApiError::unprocessable("string does not match pattern"));
     }
@@ -634,11 +636,11 @@ async fn contents(Path(folder_id): Path<String>, ctx: Ctx) -> ApiResult {
     let s = session_of(&ctx).await?;
     let skeys = ctx.scope_keys();
     let qs = q.clone().unwrap_or_default();
-    let key = contents_key(s.user_id, folder_id, offset, limit, &sort, &order, &fsort, &forder, &kind, &show, &qs, skeys.as_ref());
+    let key = contents_key(s.user_id, folder_id, offset, limit, &sort, &order, &fsort, &forder, &kind, &show, &qs, deep, skeys.as_ref());
     let body = match body_get(&key) {
         Some(b) => b,
         None => {
-            let b = contents_body(&ctx.st, &s, skeys.as_ref(), folder_id, offset, limit, &sort, &order, &fsort, &forder, &kind, &show, q.as_deref()).await?;
+            let b = contents_body(&ctx.st, &s, skeys.as_ref(), folder_id, offset, limit, &sort, &order, &fsort, &forder, &kind, &show, q.as_deref(), deep).await?;
             if b["complete"] == J::Bool(true) && q.as_deref().unwrap_or("").is_empty() {
                 body_put(key, b.clone());
             }
@@ -663,6 +665,7 @@ pub async fn contents_body(
     kind: &str,
     show: &str,
     q: Option<&str>,
+    deep: bool,
 ) -> ApiResult<J> {
     let t0 = Instant::now();
     let q = q.filter(|x| !x.is_empty());
@@ -715,6 +718,13 @@ pub async fn contents_body(
     if readable {
         let mut wh = vec!["a.folder_id = %(fid)s".to_string(), VISIBLE.to_string()];
         let mut p: Vec<(&str, Arg)> = vec![("fid", folder_id.into()), ("n", (limit + 1).into()), ("o", offset.into())];
+        if deep {
+            // 하위 폴더는 검색의 subtree 와 같게 찾고, 그 폴더마다 내 접근 기록(user_folder_access)이 있는 것만 넣는다. 이 폴더 자체는 위에서 can_read 로 확인했다
+            wh[0] = "(a.folder_id = %(fid)s OR a.folder_id IN (WITH RECURSIVE t(id) AS (SELECT id FROM folders WHERE parent_id = %(fid)s AND missing_at IS NULL                      UNION ALL SELECT f.id FROM t JOIN folders f ON f.parent_id = t.id AND f.missing_at IS NULL)                      SELECT t.id FROM t JOIN user_folder_access u ON u.folder_id = t.id AND u.user_id = %(uid)s AND u.allowed                      AND u.checked_at > now() - make_interval(secs => %(stale)s::float8)))"
+                .into();
+            p.push(("uid", s.user_id.into()));
+            p.push(("stale", st.settings.authz_list_max_stale_seconds.into()));
+        }
         if kind == "photo" {
             wh.push("a.media_type = 'image'".into());
         } else if kind == "video" {
@@ -773,6 +783,7 @@ pub async fn contents_body(
         }
     });
     Ok(json!({
+        "can_deep": true,
         "folder": {"id": folder_id, "name": fname, "is_root": ents.contains_key(&folder_id), "modified_at": iso_ns(f.mtime_ns), "scan": if f.dirty { "dirty" } else { "ok" }},
         "breadcrumbs": crumbs_v,
         "root_path": st.settings.source(&f.source_key).map(|x| path_label(x, &s.account)),

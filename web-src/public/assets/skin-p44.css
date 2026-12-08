@@ -2833,3 +2833,17 @@ body .lp-pill .lp-pb span{font-size:12px;font-weight:500}
 .mx-flp-n>svg:last-child{flex:none;margin-left:4px;color:var(--bx-t2)}
 .mx-flp>i{flex:none;width:1px;height:24px;background:var(--bx-line2)}
 .mx-flp-x{flex:none;display:grid;place-items:center;width:48px;height:48px;border:0;background:none;color:var(--bx-t2);cursor:pointer}
+/* 0.88.9 (앱 0.21.22 와 같게): 지도 장소 찾기 시트 */
+.mx-psh{max-height:85vh}
+.mx-psh form{margin:8px 0 0}
+.mx-psh-n{margin:6px 0 0;font-size:12px;color:var(--bx-t2)}
+.mx-psh-l{display:flex;flex-direction:column;margin-top:8px}
+.mx-psh-l button{display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 4px;border:0;border-radius:8px;background:none;color:var(--bx-t1);font:inherit;text-align:left;cursor:pointer}
+.mx-psh-l button:active{background:var(--bx-subtle)}
+.mx-psh-l button>svg{flex:none;color:var(--bx-t2)}
+.mx-psh-l span{display:flex;flex-direction:column;min-width:0}
+.mx-psh-l b{font-size:16px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-psh-l small{font-size:13px;color:var(--bx-t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 0.88.9: 올릴 때 묻는 창(T.choose) 단추는 한 줄에 하나씩 */
+.ft-choose{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.ft-choose .ft-btn{width:100%}

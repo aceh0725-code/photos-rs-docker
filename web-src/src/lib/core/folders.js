@@ -21,6 +21,8 @@ export const FX_PREFS = {
   sort: "name",
   order: "asc",
   kind: "all",
+  // 0.88.9 (앱 0.21.22): 사진 범위. "1" 이면 하위 폴더의 사진까지 (서버가 can_deep 을 줄 때만 고를 수 있다)
+  deep: "0",
   view: "grid",
   fc: 0,
   fg: 0,
@@ -51,6 +53,7 @@ export function fxPrefsLoad() {
         ],
         sort: ["name", "taken", "size", "mtime", "type"],
         kind: ["all", "folder", "photo", "video"],
+        deep: ["0", "1"],
         view: ["grid", "list"],
         forder: ["asc", "desc"],
         order: ["asc", "desc"],
@@ -169,7 +172,7 @@ export const FX_ICON = {
 };
 
 export const fxKey = (scope, p) =>
-  `${scope || ""}|${p.fsort}|${p.forder}|${p.sort}|${p.order}|${p.kind}`;
+  `${scope || ""}|${p.fsort}|${p.forder}|${p.sort}|${p.order}|${p.kind}|${p.deep}`;
 
 export const fxNear = (steps, v) =>
   steps.reduce((a, c) => (Math.abs(c - v) < Math.abs(a - v) ? c : a), steps[0]);
@@ -192,6 +195,7 @@ export function fxUrl(prefs, scope, fid, cursor) {
   if (prefs.kind === "photo" || prefs.kind === "video")
     p.set("kind", prefs.kind);
   if (prefs.kind === "folder") p.set("show", "folders");
+  else if (prefs.deep === "1") p.set("deep", "1");
   if (cursor) p.set("cursor", cursor);
   return `/api/folders/${fid}/contents?` + p;
 }

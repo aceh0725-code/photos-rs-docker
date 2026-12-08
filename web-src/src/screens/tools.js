@@ -59,6 +59,13 @@ export function install() {
     var b = el("button", "ft-btn ft-danger", label); b.type = "button";
     b.onclick = function () { L.close(); ok(); }; L.body.appendChild(b);
   }
+  /* 0.88.9 (앱 AlertDialog 와 같게): 글 한 줄과 단추 여럿. 단추는 [이름, 강조, 할 일]. ✕·바깥 누르기는 아무것도 하지 않는다 */
+  function choose(title, msg, btns) {
+    var L = layer(title, "ft-small"); L.body.appendChild(el("p", "ft-note", msg));
+    var row = el("div", "ft-choose");
+    btns.forEach(function (x) { var b = el("button", "ft-btn" + (x[1] ? " ft-pri" : ""), x[0]); b.type = "button"; b.onclick = function () { L.close(); x[2](); }; row.appendChild(b); });
+    L.body.appendChild(row);
+  }
   function fname(id, ext) { return "photo-" + id.slice(0, 8) + (ext || ""); }
 
   /* ---------- 태그 ---------- */
@@ -334,25 +341,12 @@ export function install() {
       return api("/api/favorites/" + id, on ? "PUT" : "DELETE").catch(function () { bad++; }).then(function () { n++; dlProg(n, total, (on ? "즐겨찾기에 담는 중 " : "즐겨찾기에서 빼는 중 ") + n.toLocaleString("ko-KR") + "/" + total.toLocaleString("ko-KR")); return worker(); });
     }
     Promise.all([worker(), worker(), worker(), worker()]).then(function () {
-      dlEnd((total - bad).toLocaleString("ko-KR") + "장을 즐겨찾기" + (on ? "에 담았어요" : "에서 뺐어요") + (bad ? " (" + bad + "장은 실패)" : ""));
+      dlEnd(bad ? bad.toLocaleString("ko-KR") + "장은 실패했어요" : on ? "즐겨찾기에 담았어요" : "즐겨찾기에서 뺐어요");
       ids.forEach(function (x) { on ? gxFavS.ids.add(x) : gxFavS.ids.delete(x); }); gxFavN();
       try { W.dispatchEvent(new CustomEvent("gx:refresh")); } catch (e) {}
       if (done) done();
     });
   }
-  T.tagMany = function (ids, done) {
-    var L = layer("태그 달기", "ft-small"), inp = el("input", "ft-in"), sug = el("div", "ft-chips ft-sug"), st = el("p", "ft-note", ids.length.toLocaleString("ko-KR") + "장에 태그를 달아요");
-    inp.type = "text"; inp.placeholder = "태그 이름을 입력하고 Enter"; inp.maxLength = 100;
-    L.body.appendChild(st); L.body.appendChild(inp); L.body.appendChild(sug);
-    function apply(name) {
-      name = String(name || "").trim().replace(/^#/, ""); if (!name) return;
-      st.textContent = "태그를 다는 중…";
-      api("/api/tags/bulk", "POST", { asset_ids: ids, add: [name] }).then(function () { L.close(); toast("#" + name + " 태그를 " + ids.length.toLocaleString("ko-KR") + "장에 달았어요"); try { W.dispatchEvent(new CustomEvent("gx:refresh")); } catch (e) {} if (done) done(); }, function () { st.textContent = "달지 못했어요. 다시 시도해 주세요."; });
-    }
-    inp.onkeydown = function (e) { if (e.key === "Enter") apply(inp.value); };
-    api("/api/tags").then(function (r) { (r.tags || []).forEach(function (t) { var c = el("button", "ft-chip", "#" + t.name); c.type = "button"; c.onclick = function () { apply(t.name); }; sug.appendChild(c); }); }).catch(function () {});
-    setTimeout(function () { inp.focus(); }, 250);
-  };
   /* 여러 장 선택의 ⋮ 메뉴 (0.69.1): 사진·앨범·폴더 어디서든 같은 메뉴. pre = 호출한 쪽이 넣는 앞쪽 항목, 화면 전용 항목은 sh.gxSelExtra() 가 뒤에 붙인다.
      항목 = { label, f, icon, danger } 이고 왼쪽에 아이콘이 붙는다. */
   var MI = {
@@ -362,6 +356,8 @@ export function install() {
     link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
     star: "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9L3.5 9.7l5.9-.8z",
     starOff: "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9L3.5 9.7l5.9-.8zM4 4l16 16",
+    heart: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z",
+    heartOff: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8zM3 3l18 18",
     tag: "M3 12V4h8l10 10-8 8zM7.5 8.5h.01",
     minus: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8 12h8",
     trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
@@ -385,17 +381,19 @@ export function install() {
       b.appendChild(ic); b.appendChild(el("span", "", label));
       b.onclick = function () { L.close(); setTimeout(f, 220); }; L.body.appendChild(b);
     }
-    (pre || []).forEach(function (x) { m(x.label, x.f, x.icon); });
-    /* 즐겨찾기는 한 줄만: 선택한 사진이 모두 즐겨찾기에 있으면 "빼기", 모두 없거나 일부만 있으면 "담기" */
+    /* 0.88.9 (앱과 같게): 앨범에 추가 · 즐겨찾기 · 다운로드 · 폴더 이동 · 라이브 포토로 변환 · (앨범 안) 앨범에서 빼기 · 앨범 커버 · 삭제 */
+    pre = pre || [];
+    pre.slice(0, 1).forEach(function (x) { m(x.label, x.f, x.icon); });
+    /* 즐겨찾기는 한 줄만: 선택한 사진이 모두 즐겨찾기에 있으면 "해제", 모두 없거나 일부만 있으면 담기 */
     var allFav = ids.length > 0 && ids.every(function (x) { return gxFavS.ids.has(x); });
-    if (allFav) m("즐겨찾기에서 빼기", function () { favMany(ids, false, done); }, "starOff");
-    else m("즐겨찾기에 담기", function () { favMany(ids, true, done); }, "star");
-    m("태그 달기", function () { T.tagMany(ids, done); }, "tag");
+    if (allFav) m("즐겨찾기 해제", function () { favMany(ids, false, done); }, "heartOff");
+    else m("즐겨찾기", function () { favMany(ids, true, done); }, "heart");
+    pre.slice(1).forEach(function (x) { m(x.label, x.f, x.icon); });
+    /* 0.82.0: 폴더 이동 (올릴 폴더 고르기 창으로 고른다) */
+    m("폴더 이동", function () { moveMany(ids, done); }, "move");
+    m("라이브 포토로 변환", function () { convertMany(ids, done); }, "live");
     var ex = sh.gxSelExtra ? sh.gxSelExtra() : [];
     (ex || []).forEach(function (x) { m(x.label, function () { x.f(ids, done); }, x.icon, x.danger); });
-    /* 0.82.0: 폴더로 옮기기 (올릴 폴더 고르기 창으로 고른다) */
-    m("폴더로 옮기기", function () { moveMany(ids, done); }, "move");
-    m("라이브 포토 변환", function () { convertMany(ids, done); }, "live");
     /* 0.80.0: 삭제. 고른 사진이 든 폴더 중 하나라도 쓸 수 없으면 회색 + "삭제 권한이 없습니다". 확인하는 동안도 누를 수 없다. */
     m("삭제", function () { delMany(ids, done); }, "trash", true);
     var row = L.body.lastChild, sub = el("small", "ft-mi-s", "확인하는 중…"), lab = row.lastChild;
@@ -404,13 +402,8 @@ export function install() {
     api("/api/assets/delete/check", "POST", { ids: ids }).then(function (r) {
       if (r && r.ok) {
         row.disabled = false; row.classList.remove("ft-mi-off");
-        if (r.unknown_write) sub.textContent = "권한을 확인하지 못한 폴더가 있어요. 지울 때 NAS가 다시 확인해요"; else sub.remove();
+        sub.remove(); /* 0.88.9 (사용자 결정: 앱과 같게): 권한 안내 글은 보이지 않는다 */
       } else sub.textContent = r && r.disabled ? "삭제가 꺼져 있어요 (관리자 설정)" : r && r.read_only_mount ? "읽기 전용으로 연결된 폴더라 삭제할 수 없어요" : r && r.denied ? "삭제 권한이 없습니다" : "삭제할 수 없는 사진이 있어요" + unkText(r);
-      /* 판정 근거(진단): 메뉴 아래 작은 링크로 본다. 0.82.1: 지울 수 없거나 권한을 확인하지 못했을 때만 */
-      if (r && r.ok && !r.unknown_write) return;
-      var why = el("button", "ft-mi-why", "권한 판정 보기"); why.type = "button";
-      why.onclick = function () { var D2 = layer("삭제 권한 판정", "ft-small"), pre = el("pre", "ft-pk-pre", JSON.stringify(r, null, 1)); D2.body.appendChild(pre); };
-      L.body.appendChild(why);
     }).catch(function () { sub.textContent = "삭제 권한을 확인하지 못했어요"; });
   }
   /* 0.81.0: 폴더 칸을 길게 누르면 폴더 메뉴: 이 안에 새 폴더, 폴더 삭제.
@@ -547,28 +540,32 @@ export function install() {
     if (!ids || !ids.length) return; // 빈 선택은 아무 일도 하지 않는다 (서버도 빈 목록을 거절한다)
     ids = ids.slice();
     var n = ids.length.toLocaleString("ko-KR");
-    sure(n + "장 삭제", "NAS에서 파일을 지워요. 시놀로지 폴더는 휴지통이 켜져 있으면 휴지통으로, 앱 폴더는 내 폴더의 #recycle 로 옮겨요. 라이브 포토의 영상도 함께 지워요.", "삭제", function () {
-      dlProg(0, 1, n + "장 확인하는 중…");
-      /* 0.82.4: 지우기 직전에 한 번 더 확인하고(DSM 쓰기 권한), 서버가 주는 확인표가 있어야만 지운다. 확인표는 이 사진들 전용이고 2분 안에 한 번만 쓸 수 있다 */
+    /* 0.88.9 (사용자 결정: 앱과 같게): 한 번에 500장까지(화면 쪽 제한, 서버 한도는 그대로), 문구는 앱 Actions.kt·Net.kt 의 삭제 흐름과 같게.
+       안전 절차는 그대로: 지우기 직전에 한 번 더 확인하고(DSM 쓰기 권한), 서버가 주는 확인표가 있어야만 지운다 */
+    if (ids.length > 500) { toast("한 번에 500장까지 지울 수 있어요"); return; }
+    sure(n + "장 삭제", "서버에서 지워요. 휴지통이 켜진 폴더는 휴지통으로 옮겨지고, 꺼진 폴더는 복구할 수 없어요.", "삭제", function () {
+      dlProg(0, 1, "지우는 중…");
       api("/api/assets/delete/check", "POST", { ids: ids }).then(function (c) {
+        if (c && c.disabled) { dlEnd("이 서버에서는 삭제가 꺼져 있어요"); return null; }
         if (!c || !c.ok) {
-          dlEnd(c && c.disabled ? "삭제가 꺼져 있어요. 아무것도 지우지 않았어요" : c && c.denied ? "삭제 권한이 없는 사진이 있어요. 아무것도 지우지 않았어요" : "지울 수 없는 사진이 섞여 있어 아무것도 지우지 않았어요" + unkText(c));
+          var parts = [];
+          if (c && c.denied > 0) parts.push("지울 권한(DSM 쓰기 권한)이 없는 사진이 있어요");
+          if (c && c.unknown > 0) { var nm = c.unknown_names && c.unknown_names[0] && c.unknown_names[0].name; parts.push("지울 수 있는지 확인하지 못한 사진이 있어요" + (nm ? " (" + nm + ")" : "")); }
+          if (c && c.read_only_mount > 0) parts.push("읽기 전용 폴더의 사진이에요");
+          dlEnd((parts.length ? parts : ["지울 수 없는 사진이 섞여 있어요"]).join(" · ") + ". 아무것도 지우지 않았어요.");
           return null;
         }
-        dlProg(0, 1, n + "장 지우는 중…");
         return api("/api/assets/delete", "POST", { ids: ids, ticket: c.ticket });
       }).then(function (r) {
         if (!r) return;
-        var d = r.deleted || 0, left = r.skipped || 0;
-        var why = { denied: "권한이 없어", changed: "파일이 바뀌어", session: "로그인이 끝나", failed: "오류로" }[r.stopped] || "";
-        dlEnd(d.toLocaleString("ko-KR") + "장을 삭제했어요" + (left ? ". " + why + " 멈췄고, 나머지 " + left.toLocaleString("ko-KR") + "장은 지우지 않았어요" : ""));
+        var d = r.deleted || 0;
+        dlEnd(d === ids.length ? n + "장을 삭제했어요" : "일부만 지워졌어요 (" + d + "/" + ids.length + ")");
         try { W.dispatchEvent(new CustomEvent("gx:refresh", { detail: { tl: true } })); } catch (e) {}
         if (done) done();
       }).catch(function (e) {
-        var why = e && e.body && e.body.detail;
-        dlEnd(e && e.status === 403 ? (/^confirmation/.test(why) ? "확인이 오래되었거나 맞지 않아 아무것도 지우지 않았어요. 다시 눌러 주세요" : why === "deletion disabled" ? "삭제가 꺼져 있어요. 아무것도 지우지 않았어요" : "삭제 권한이 없습니다. 아무것도 지우지 않았어요")
-          : e && e.status === 409 ? (why === "files changed" ? "파일이 바뀐 사진이 있어 아무것도 지우지 않았어요. 새로 고친 뒤 다시 해 주세요" : why === "already deleting" ? "같은 사진을 이미 지우는 중이에요. 잠시 뒤에 다시 해 주세요" : "지울 수 없는 사진이 섞여 있어 아무것도 지우지 않았어요 (서버가 지울 사진을 다시 찾지 못했어요)")
-          : e && e.status === 502 ? "파일을 확인하지 못해 아무것도 지우지 않았어요" : "삭제하지 못했어요");
+        var st = e && e.status, msg = (e && e.body && e.body.detail) || "";
+        dlEnd(st === 401 ? "로그인이 만료됐어요" : st === 403 ? "삭제가 허용되지 않아요 (" + msg + ")" : st === 409 ? "사진이 바뀌었거나 이미 지우는 중이에요. 잠시 뒤에 다시 해 주세요"
+          : st === 413 ? "한 번에 지울 수 있는 장수를 넘었어요. 나눠서 지워 주세요" : "삭제하지 못했어요" + (st ? " (" + st + ") " + msg : ""));
       });
     });
   }
@@ -1195,13 +1192,15 @@ export function install() {
     var L = layer("더보기", "ft-small ft-menu ft-notitle");
     function m(label, f) { var b = el("button", "ft-mi", label); b.type = "button"; b.onclick = function () { L.close(); setTimeout(f, 220); }; L.body.appendChild(b); }
     if (item.type !== "video" && sh.GxHist) m(sh.GxHist.isOn() ? "히스토그램 숨기기" : "히스토그램 표시", function () { sh.GxHist.toggle(); });
-    if (ctx && ctx.album) m("앨범에 추가", ctx.album);
     if (item.motion && item.type !== "video") m("라이브 포토 변환", function () { convertMany([item.id]); });
-    m("원본 받기", function () { T.download(item); });   // 0.69.0: 하단 막대는 3개(공유·앨범에 추가·정보)만 두고 앨범에 추가는 여기로 옮겼다 (링크 공유는 하단 막대로, 편집은 아직 "개발 중" 자리표시라 뺐다)
+    m("다운로드", function () { T.download(item); });
+    /* 0.88.9 (앱과 같게): 크게 보기 ⋮ 에도 삭제. 지우면 크게 보기를 닫는다 */
+    if (ctx && ctx.deleted) m("삭제", function () { delMany([item.id], ctx.deleted); });   // 0.69.0: 하단 막대는 3개(공유·앨범에 추가·정보)만 두고 앨범에 추가는 여기로 옮겼다 (링크 공유는 하단 막대로, 편집은 아직 "개발 중" 자리표시라 뺐다)
   };
   T.pickFolder = pickFolder;
   T.sure = sure;
   T.ask = ask;
+  T.choose = choose;
   sh.GxFt = T;
   function installQueueEntry(){
     var selectors='button[aria-label*="프로필"],button[title*="프로필"],button[aria-label*="계정"],button[title*="계정"],button[aria-label*="사용자"],button[title*="사용자"],button[aria-label*="profile" i],button[title*="profile" i],button[data-testid*="profile" i]';

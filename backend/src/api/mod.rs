@@ -72,8 +72,11 @@ pub struct AppState {
 
 pub type St = Arc<AppState>;
 
+/// 지도 장소 찾기(0.88.9, 앱 0.21.22 와 같게): 검색어만 브라우저가 OpenStreetMap Nominatim 에 직접 보낸다 (쿠키 없이)
+const PLACE_SEARCH_ORIGIN: &str = "https://nominatim.openstreetmap.org";
+
 pub fn content_security_policy(map_origins: &[String]) -> String {
-    let extra: String = map_origins.iter().map(|o| format!(" {o}")).collect();
+    let extra: String = map_origins.iter().map(|o| format!(" {o}")).chain(std::iter::once(format!(" {PLACE_SEARCH_ORIGIN}"))).collect();
     format!(
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; \
          connect-src 'self'{extra}; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"

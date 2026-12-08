@@ -411,7 +411,6 @@ export function mxCqFc(list) {
 }
 
 export const MX_CQ_LAYERS = [
-  "mx-cq-ka-l",
   "mx-cq-c-f",
   "mx-cq-c-l",
   "mx-cq-k-f",

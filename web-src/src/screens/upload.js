@@ -5,7 +5,6 @@ import { notice } from "../lib/snack.js";
 import { csrfToken } from "../lib/core/net.js";
 import { fxMem } from "../lib/core/folders.js";
 import { gpsRedacted } from "../lib/core/gpsredact.js";
-import { upPref, UP_LIVE, UP_SKIP } from "../lib/core/upprefs.js";
 /* 올리기 (0.41.13): 전체 화면 '사진 올리기' + 백그라운드 업로드 + '업로드 대기열'.
  * - 올리기 화면에서 파일을 고르고 '올리기 시작'을 누르면 화면이 닫히고 업로드는 이 페이지가 열려 있는 동안 계속된다 (다른 탭으로 이동·화면 전환과 무관).
  * - 프로필 메뉴의 '업로드 대기열'에서 파일별 크기·속도·진행률을 본다. 앱 자체의 파일 크기 제한은 없다.
@@ -32,7 +31,7 @@ export function install() {
     function send(j) {
       return new Promise(function (ok, no) {
         var x = new XMLHttpRequest(); j.xhr = x;
-        x.open("PUT", "/api/upload?name=" + encodeURIComponent(j.file.name) + (j.folder ? "&folder_id=" + j.folder.id : "") + (j.live ? "&live=1" : "") + (j.skip ? "&skip=1" : "")); x.withCredentials = true;
+        x.open("PUT", "/api/upload?name=" + encodeURIComponent(j.file.name) + (j.folder ? "&folder_id=" + j.folder.id : "") + (j.live ? "&live=1" : "")); x.withCredentials = true;
         x.setRequestHeader("X-CSRF-Token", csrfToken || "");
         if (j.file.type) x.setRequestHeader("X-File-Type", j.file.type);
         x.upload.onprogress = function (e) {
@@ -40,25 +39,18 @@ export function install() {
           if (now - j.lastAt >= 700) { var v = (e.loaded - j.lastLoaded) * 1000 / (now - j.lastAt); j.speed = j.speed ? j.speed * 0.5 + v * 0.5 : v; j.lastLoaded = e.loaded; j.lastAt = now; }
           emit();
         };
-        x.onload = function () { if (x.status >= 200 && x.status < 300) { try { var r = JSON.parse(x.responseText); j.saved = !!r.live; j.skipped = !!r.skipped; } catch (e) { j.saved = false; } ok(); } else no(x.status); };
+        x.onload = function () { if (x.status >= 200 && x.status < 300) { try { var r = JSON.parse(x.responseText); j.saved = !!r.live; } catch (e) { j.saved = false; } ok(); } else no(x.status); };
         x.onerror = function () { no(0); }; x.onabort = function () { no(-1); }; x.ontimeout = function () { no(0); };
         x.send(j.file);
       });
-    }
-    /* 0.83.0: "이미 있으면 건너뛰기"를 켠 파일은 보내기 전에 색인에 같은 이름·크기가 있는지 먼저 묻는다. 묻다가 실패하면 그냥 올린다.
-       라이브 포토로 바꾸는 파일은 크기가 달라지므로 서버가 바꾼 뒤에 본다. */
-    function precheck(j) {
-      if (!j.skip) return Promise.resolve(false);
-      return fetch("/api/upload/exists?name=" + encodeURIComponent(j.file.name) + "&size=" + j.file.size + (j.folder ? "&folder_id=" + j.folder.id : ""), { credentials: "same-origin" })
-        .then(function (r) { return r.ok ? r.json() : {}; }).then(function (r) { return !!r.exists; }, function () { return false; });
     }
     function pump() {
       while (running < MAXC) {
         var j = jobs.find(function (q) { return q.state === "wait" && q.retryAt <= Date.now(); }); if (!j) break;
         running++; j.state = "run"; j.loaded = 0; j.speed = 0; j.lastLoaded = 0; j.lastAt = Date.now(); j.t0 = Date.now(); emit();
         (function (j) {
-          precheck(j).then(function (has) { if (j.state !== "run") throw -1; if (has) { j.skipped = true; return; } return send(j); }).then(function () {
-            j.speed = 0; if (j.skipped) { j.state = "skip"; j.err = "이미 있어요"; return; }
+          send(j).then(function () {
+            j.speed = 0;
             j.state = "done"; j.loaded = j.total = j.file.size; W.dispatchEvent(new CustomEvent("gx:uploaded")); })
             .catch(function (s) {
               if (s === -1) { j.state = "cancel"; return; }
@@ -69,8 +61,8 @@ export function install() {
       }
       emit();
     }
-    function add(files, folder, live, skip, rejected) {
-      Array.prototype.forEach.call(files, function (f) { jobs.push({ id: ++seq, file: f, folder: folder, live: live, skip: skip, state: "wait", loaded: 0, total: f.size, speed: 0, tries: 0, err: "", retryAt: 0 }); });
+    function add(files, folder, live, rejected) {
+      Array.prototype.forEach.call(files, function (f) { jobs.push({ id: ++seq, file: f, folder: folder, live: live, state: "wait", loaded: 0, total: f.size, speed: 0, tries: 0, err: "", retryAt: 0 }); });
       /* 고를 때 뺀 파일도 대기열에 이유와 함께 남긴다 */
       (rejected || []).forEach(function (f) { jobs.push({ id: ++seq, file: f, state: "skip", loaded: 0, total: f.size, speed: 0, tries: 0, err: "사진·동영상이 아니에요", retryAt: 0 }); });
       pump();
@@ -119,6 +111,34 @@ export function install() {
 
 
     /* ---- 올리기 화면 ---- */
+    /* 올릴 위치에 같은 이름·크기의 파일이 있는지. 물어 보지 못하면 없는 것으로 본다 (앱 existsOnServer) */
+    function existsAt(f, d) {
+      return fetch("/api/upload/exists?name=" + encodeURIComponent(f.name) + "&size=" + f.size + (d ? "&folder_id=" + d.id : ""), { credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.json() : {}; }).then(function (r) { return !!r.exists; }, function () { return false; });
+    }
+    /* 사진 안에 영상이 붙은 모션 포토인지 (앱 hasMotion 과 같은 기준): JPEG 은 앞 100바이트 뒤의 ftyp, HEIC 는 mpvd. 200MB 넘으면 보지 않는다 */
+    function hasMotion(f) {
+      var nm = (f.name || "").toLowerCase(), jpeg = f.type === "image/jpeg" || /\.jpe?g$/.test(nm);
+      if (!(f.type.indexOf("image/") === 0 || /\.(jpe?g|heic|heif)$/.test(nm)) || f.size >= 200 * 1048576 || !f.stream) return Promise.resolve(false);
+      var want = jpeg ? [0x66, 0x74, 0x79, 0x70] : [0x6d, 0x70, 0x76, 0x64], m = 0, at = 0, rd = f.stream().getReader();
+      function step(r) {
+        if (r.done) return false;
+        var b = r.value;
+        for (var i = 0; i < b.length; i++) {
+          m = b[i] === want[m] ? m + 1 : b[i] === want[0] ? 1 : 0;
+          if (m === 4) { if (!jpeg || at + i > 100) { rd.cancel().catch(function () {}); return true; } m = 0; }
+        }
+        at += b.length; return rd.read().then(step);
+      }
+      return rd.read().then(step).catch(function () { return false; });
+    }
+    /* list 의 항목마다 f 를 n 개씩 동시에 돌려 같은 차례의 결과 배열을 준다 */
+    function limit(list, n, f) {
+      var out = new Array(list.length), next = 0;
+      function worker() { if (next >= list.length) return Promise.resolve(); var i = next++; return f(list[i]).then(function (v) { out[i] = v; return worker(); }); }
+      var ws = []; for (var k = 0; k < Math.min(n, list.length); k++) ws.push(worker());
+      return Promise.all(ws).then(function () { return out; });
+    }
     T.upload = function (opts) {
       opts = opts || {};
       var r0 = !opts.folder && recents()[0];
@@ -213,7 +233,44 @@ export function install() {
         z.addEventListener("drop", function (e) { z.classList.remove("up-dz-on"); if (!dragFiles(e) || zone() !== z) return; e.preventDefault(); addFiles(e.dataTransfer.files); });
       });
       inp.onchange = function () { addFiles(inp.files); inp.value = ""; };
-      go.onclick = function () { if (!picked.length) return; var n = picked.length; remember(dest); add(picked.slice(), dest, upPref(UP_LIVE), upPref(UP_SKIP), rejected); picked = []; rejected = []; S.close(); setTimeout(function () { toast(n + "개를 올리는 중이에요. 프로필 › 업로드에서 볼 수 있어요"); }, 250); };
+      /* 0.88.9 (앱 enqueueUpload 와 같게): 설정 대신 올릴 때 묻는다. 먼저 올릴 위치에 같은 이름·크기가 있는지 보고 건너뛸지 묻고,
+         이어서 모션 포토가 있으면 라이브 포토로 바꿀지 묻는다. 묻는 중에 취소하면 아무것도 담지 않고 이 화면에 남는다. */
+      var busy = false;
+      go.onclick = function () {
+        if (!picked.length || busy) return;
+        var all = picked.slice(), d = dest, label = go.textContent;
+        busy = true; go.disabled = true; go.textContent = "확인하는 중…";
+        function done() { busy = false; go.disabled = false; go.textContent = label; }
+        function enqueue(list, live) {
+          done(); remember(d); add(list, d, live, rejected); picked = []; rejected = []; S.close();
+          if (list.length) { var n = list.length; setTimeout(function () { toast(n + "개를 올리는 중이에요. 프로필 › 업로드에서 볼 수 있어요"); }, 250); }
+        }
+        function askLive(list) {
+          if (!list.length) { enqueue(list, false); return; }
+          limit(list, 2, hasMotion).then(function (mo) {
+            var n = mo.filter(Boolean).length;
+            if (!n) { enqueue(list, false); return; }
+            done();
+            T.choose("모션 포토 " + n + "장이 있어요", "아이폰 라이브 포토 형식으로 변환해서 올릴까요? 아이폰 유저가 라이브 포토로 다운받을 수 있게 돼요.", [
+              ["변환하기", true, function () { enqueue(list, true); }],
+              ["변환하지 않기", false, function () { enqueue(list, false); }],
+            ]);
+          });
+        }
+        limit(all, 4, function (f) { return existsAt(f, d); }).then(function (has) {
+          var dup = all.filter(function (f, i) { return has[i]; });
+          if (!dup.length) { askLive(all); return; }
+          done();
+          T.choose("이미 있는 사진 " + dup.length + "장", "올리려는 " + all.length + "장 중 " + dup.length + "장은 올릴 위치에 같은 이름과 크기의 파일이 있어요. 그래도 올리면 이름 뒤에 (1) 을 붙여 따로 저장해요.", [
+            [dup.length === all.length ? "모두 건너뛰기" : "이미 있는 것은 건너뛰기", true, function () {
+              toast("이미 있는 " + dup.length + "장은 건너뛰었어요"); busy = true; go.disabled = true;
+              askLive(all.filter(function (f, i) { return !has[i]; }));
+            }],
+            ["그래도 모두 올리기", false, function () { busy = true; go.disabled = true; askLive(all); }],
+            ["취소", false, function () {}],
+          ]);
+        });
+      };
       draw();
       T.config().then(function (c) {
         if (!c.enabled) { info.textContent = "올리기가 꺼져 있어요. 관리자가 .env 에 UPLOAD_ENABLED=1 을 넣어야 해요."; empty.style.display = "none"; return; }

@@ -120,7 +120,7 @@ export function install() {
       bar.querySelector(".lp-x").onclick = clear;
       bar.querySelector(".lp-sa").onclick = selectAll;
       pill.querySelector(".lp-link").onclick = function () { if (!S.ids.size) return; if (sh.GxFt && sh.GxFt.linkMany) sh.GxFt.linkMany(Array.from(S.ids), clear); else toast("링크 공유를 아직 불러오지 못했어요"); };
-      pill.querySelector(".lp-more").onclick = function () { if (!S.ids.size) return; if (sh.GxFt && sh.GxFt.moreMany) sh.GxFt.moreMany(Array.from(S.ids), clear, [{ label: "앨범에 추가", icon: "album", f: addToAlbum }, { label: "원본 다운로드", icon: "down", f: function () { if (sh.GxFt && sh.GxFt.downloadMany) sh.GxFt.downloadMany(Array.from(S.ids), clear); else toast("다운로드를 아직 불러오지 못했어요"); } }]); };
+      pill.querySelector(".lp-more").onclick = function () { if (!S.ids.size) return; if (sh.GxFt && sh.GxFt.moreMany) sh.GxFt.moreMany(Array.from(S.ids), clear, [{ label: "앨범에 추가", icon: "album", f: addToAlbum }, { label: "다운로드", icon: "down", f: function () { if (sh.GxFt && sh.GxFt.downloadMany) sh.GxFt.downloadMany(Array.from(S.ids), clear); else toast("다운로드를 아직 불러오지 못했어요"); } }]); };
       pill.querySelector(".lp-share").onclick = function () { if (!S.ids.size) return; if (sh.GxFt && sh.GxFt.shareMany) sh.GxFt.shareMany(Array.from(S.ids), clear); else toast("공유를 아직 불러오지 못했어요"); };
       document.body.appendChild(bar); document.body.appendChild(pill);
       mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-gxid"] });

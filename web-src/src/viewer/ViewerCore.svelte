@@ -1027,6 +1027,7 @@
               ? sh.GxFt.more(d, {
                   tags: (sh.gxTg && sh.gxTg[d.id]) || (ic.get(d.id) && ic.get(d.id).tags),
                   refresh: () => tick++,
+                  deleted: () => f && f(),
                   info: () => {
                     sheet = true;
                     ui = false;

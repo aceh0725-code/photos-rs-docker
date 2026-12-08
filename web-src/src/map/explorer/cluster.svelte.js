@@ -26,7 +26,7 @@ function cqLayers() {
     const m = ctx.C.map;
     if (!m || !ctx.C.data.cqOn) return;
     const city = ctx.cqMode === "city";
-    for (const id of ["mx-cq-k-f", "mx-cq-k-l", "mx-cq-hk-f", "mx-cq-hk-l", "mx-cq-ka-l"])
+    for (const id of ["mx-cq-k-f", "mx-cq-k-l", "mx-cq-hk-f", "mx-cq-hk-l"])
       try {
         m.getLayer(id) && m.setLayoutProperty(id, "visibility", city ? "visible" : "none");
       } catch { /* 의도: 지도가 이미 정리됐으면 건너뜀 */ }
@@ -68,17 +68,12 @@ async function cqRun(tok) {
       kf = mxCqFc(G2.sub);
     ctx.C.data.cqC = cf;
     ctx.C.data.cqK = kf;
-    ctx.C.data.cqKa = {
-      type: "FeatureCollection",
-      features: G2.sub.map((r) => r.f),
-    };
     ctx.C.cqSubIso = new Set(kf.features.map((f) => f.properties.iso));
     ctx.C.cqG = G2;
     const m = ctx.C.map;
     if (m) {
       m.getSource("mx-cq-c") && m.getSource("mx-cq-c").setData(cf);
       m.getSource("mx-cq-k") && m.getSource("mx-cq-k").setData(kf);
-      m.getSource("mx-cq-ka") && m.getSource("mx-cq-ka").setData(ctx.C.data.cqKa);
     }
     cqVis(true);
     const nm = (iso) => {

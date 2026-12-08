@@ -167,7 +167,7 @@ export function mxHeatSwap(m, d, geo, hx) {
     if (d.hTok !== tok) return;
     d.hf = 1 - fi;
     try {
-      m.setPaintProperty(back[1], "heatmap-opacity", d.hOp || 0.86);
+      m.setPaintProperty(back[1], "heatmap-opacity", d.hOp || 0.8);
       m.setPaintProperty(front[1], "heatmap-opacity", 0);
     } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
   };
@@ -186,7 +186,6 @@ export function mxInstall(map, P, d) {
   add("mx-me", { type: "geojson", data: d.me || MX_EMPTY });
   add("mx-cq-c", { type: "geojson", data: d.cqC || MX_EMPTY });
   add("mx-cq-k", { type: "geojson", data: d.cqK || MX_EMPTY });
-  add("mx-cq-ka", { type: "geojson", data: d.cqKa || MX_EMPTY });
   const before = (map.getStyle().layers.find((l) => l.type === "symbol") || {})
     .id;
   const L = (spec, b2) => map.getLayer(spec.id) || map.addLayer(spec, b2);
@@ -200,7 +199,7 @@ export function mxInstall(map, P, d) {
           "heatmap-weight": mxHeatW(d.hmax || 50),
           "heatmap-intensity": mxHeatInt(),
           "heatmap-radius": mxHeatR(d.heatF || 1),
-          "heatmap-opacity": i === (d.hf || 0) ? d.hOp || 0.86 : 0,
+          "heatmap-opacity": i === (d.hf || 0) ? d.hOp || 0.8 : 0,
           "heatmap-opacity-transition": {
             duration: d.twOn ? 0 : 220,
             delay: 0,
@@ -211,18 +210,20 @@ export function mxInstall(map, P, d) {
             ["heatmap-density"],
             0,
             "rgba(37,99,235,0)",
-            0.05,
-            "rgba(37,99,235,.5)",
+            0.03,
+            "rgba(37,99,235,0.12)",
+            0.12,
+            "rgba(37,99,235,0.45)",
             0.22,
-            "rgba(56,189,248,.7)",
+            "rgba(56,189,248,0.7)",
             0.42,
-            "rgba(74,222,128,.78)",
+            "rgba(74,222,128,0.78)",
             0.62,
-            "rgba(250,204,21,.86)",
+            "rgba(250,204,21,0.86)",
             0.84,
-            "rgba(249,115,22,.92)",
+            "rgba(251,146,60,0.8)",
             1,
-            "rgba(220,38,38,.96)",
+            "rgba(244,114,94,0.7)",
           ],
         },
       },
@@ -233,22 +234,11 @@ export function mxInstall(map, P, d) {
     const lv = { visibility: d.cqOn ? "visible" : "none" };
     L(
       {
-        id: "mx-cq-ka-l",
-        type: "line",
-        source: "mx-cq-ka",
-        layout: lv,
-        minzoom: 4.5,
-        paint: { "line-color": "rgba(100,116,139,.5)", "line-width": 0.6 },
-      },
-      before,
-    );
-    L(
-      {
         id: "mx-cq-c-f",
         type: "fill",
         source: "mx-cq-c",
         layout: lv,
-        paint: { "fill-color": "#2563eb", "fill-opacity": 0.3 },
+        paint: { "fill-color": P.clu, "fill-opacity": 0.38 },
       },
       before,
     );
@@ -258,11 +248,7 @@ export function mxInstall(map, P, d) {
         type: "line",
         source: "mx-cq-c",
         layout: lv,
-        paint: {
-          "line-color": "#1d4ed8",
-          "line-width": 1,
-          "line-opacity": 0.8,
-        },
+        paint: { "line-color": P.clu, "line-width": 1.2 },
       },
       before,
     );
@@ -272,7 +258,7 @@ export function mxInstall(map, P, d) {
         type: "fill",
         source: "mx-cq-k",
         layout: lv,
-        paint: { "fill-color": "#10b981", "fill-opacity": 0.5 },
+        paint: { "fill-color": P.clu, "fill-opacity": 0.38 },
       },
       before,
     );
@@ -282,11 +268,7 @@ export function mxInstall(map, P, d) {
         type: "line",
         source: "mx-cq-k",
         layout: lv,
-        paint: {
-          "line-color": "#047857",
-          "line-width": 0.8,
-          "line-opacity": 0.9,
-        },
+        paint: { "line-color": P.clu, "line-width": 1.2 },
       },
       before,
     );
@@ -301,10 +283,7 @@ export function mxInstall(map, P, d) {
           source: src,
           layout: lv,
           filter: ["==", ["get", "id"], ""],
-          paint: {
-            "fill-color": sid === "hc" ? "#2563eb" : "#10b981",
-            "fill-opacity": 0.42,
-          },
+          paint: { "fill-color": P.clu, "fill-opacity": 0.4 },
         },
         before,
       );
@@ -315,16 +294,16 @@ export function mxInstall(map, P, d) {
           source: src,
           layout: { ...lv, "line-join": "round" },
           filter: ["==", ["get", "id"], ""],
-          paint: {
-            "line-color": sid === "hc" ? "#1d4ed8" : "#047857",
-            "line-width": 3,
-            "line-opacity": 1,
-          },
+          paint: { "line-color": P.clu, "line-width": 3.5 },
         },
         before,
       );
     }
   }
+  // 0.88.9 (앱 0.21.22 와 같게): 여행 경로의 선. 6시간 넘게 빈 사이는 점선
+  add("mx-trip", { type: "geojson", data: d.trip || MX_EMPTY });
+  L({ id: "mx-trip", type: "line", source: "mx-trip", filter: ["==", ["get", "gap"], 0], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": P.clu, "line-width": 3, "line-opacity": 0.85 } });
+  L({ id: "mx-trip-gap", type: "line", source: "mx-trip", filter: ["==", ["get", "gap"], 1], layout: { "line-cap": "round" }, paint: { "line-color": P.clu, "line-width": 2.5, "line-opacity": 0.7, "line-dasharray": [1.5, 2] } });
   L({
     id: "mx-me",
     type: "circle",
