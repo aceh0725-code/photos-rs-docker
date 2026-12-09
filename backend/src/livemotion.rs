@@ -707,6 +707,48 @@ pub fn add_still_image_time(mov: &[u8], still_us: i64) -> R<Vec<u8>> {
     Ok(cat(&[&mov[..mo], &new_moov, &mkbox("mdat", &sample)]))
 }
 
+/// 아이폰 MOV 의 `com.apple.quicktime.still-image-time` 타임드 메타데이터(mebx 트랙)가 가리키는 대표 장면 시각(us).
+/// 이 트랙의 한 샘플이 시작하는 시각이 곧 키 사진 시각이고, 그 시작은 트랙 앞의 빈 편집(elst, media_time -1)의 길이(영상 시간 단위)로 적힌다
+/// ([`add_still_image_time`] 이 쓰는 모양과 같다). 트랙이 없거나 읽을 수 없으면 None
+pub fn still_image_time_us(mov: &[u8]) -> Option<i64> {
+    let tops = parse_boxes(mov, 0, None).ok()?;
+    let moov = tops.iter().find(|b| b.typ == "moov")?;
+    let kids = parse_boxes(mov, moov.off + moov.hdr, Some(moov.off + moov.size)).ok()?;
+    let mvhd = kids.iter().find(|k| k.typ == "mvhd")?;
+    if *mov.get(mvhd.off + 8)? != 0 {
+        return None;
+    }
+    let mts = be32(mov, mvhd.off + 20).ok()? as i64;
+    if mts == 0 {
+        return None;
+    }
+    for k in kids.iter().filter(|k| k.typ == "trak") {
+        if find_bytes(&mov[k.off..k.off + k.size], b"com.apple.quicktime.still-image-time").is_none() {
+            continue;
+        }
+        let tk = parse_boxes(mov, k.off + k.hdr, Some(k.off + k.size)).ok()?;
+        let edts = tk.iter().find(|x| x.typ == "edts")?;
+        let ek = parse_boxes(mov, edts.off + edts.hdr, Some(edts.off + edts.size)).ok()?;
+        let elst = ek.iter().find(|x| x.typ == "elst")?;
+        let p = elst.off + elst.hdr;
+        if *mov.get(p)? != 0 {
+            return None; // 64비트 편집은 지원하지 않는다
+        }
+        let n = be32(mov, p + 4).ok()? as usize;
+        let mut ticks = 0i64;
+        for i in 0..n.min(8) {
+            let e = p + 8 + 12 * i;
+            let (dur, mt) = (be32(mov, e).ok()? as i64, be32(mov, e + 4).ok()? as i32);
+            if mt != -1 {
+                break;
+            }
+            ticks += dur;
+        }
+        return Some(ticks * 1_000_000 / mts);
+    }
+    None
+}
+
 fn find_bytes(h: &[u8], n: &[u8]) -> Option<usize> {
     h.windows(n.len()).position(|w| w == n)
 }
@@ -1239,11 +1281,18 @@ pub fn live_to_galaxy(heic: &[u8], mov: &[u8], still_us: Option<i64>, mp4_in: Op
     let still = match still_us {
         Some(s) => s,
         None => {
-            let d = duration_us(&mp4_raw)? / 2;
-            if d == 0 {
-                1_500_000
-            } else {
-                d
+            // 아이폰이 적어 둔 키 사진 시각을 쓰고, 못 읽으면(또는 영상 밖이면) 영상 길이의 절반
+            let full = duration_us(&mp4_raw)?;
+            match still_image_time_us(mov) {
+                Some(t) if t >= 0 && t < full => t,
+                _ => {
+                    let d = full / 2;
+                    if d == 0 {
+                        1_500_000
+                    } else {
+                        d
+                    }
+                }
             }
         }
     };
@@ -1495,6 +1544,19 @@ mod tests {
         let end = b.len() - 2;
         let out = jpeg_splice(&b, end..end, &[0; 10]);
         assert_eq!(rows(&out), [510, 60, 410]);
+    }
+
+    #[test]
+    fn still_image_time_round_trips() {
+        let mut mv = vec![0u8; 100];
+        mv[12..16].copy_from_slice(&600u32.to_be_bytes()); // timescale
+        mv[16..20].copy_from_slice(&1506u32.to_be_bytes()); // duration (2.51초)
+        let mov = cat(&[&mkbox("ftyp", b"qt  "), &mkbox("mdat", b"data"), &mkbox("moov", &mkbox("mvhd", &mv))]);
+        assert_eq!(still_image_time_us(&mov), None, "트랙이 없으면 모른다");
+        let with = add_still_image_time(&mov, 1_000_000).unwrap();
+        assert_eq!(still_image_time_us(&with), Some(1_000_000));
+        let with = add_still_image_time(&mov, 0).unwrap();
+        assert_eq!(still_image_time_us(&with), Some(0));
     }
 
     #[test]
