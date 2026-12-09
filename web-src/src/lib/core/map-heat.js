@@ -62,98 +62,13 @@ export function mxHeatSwap(m, d, geo, hx) {
     back = MX_HEAT[1 - fi],
     src = m.getSource(back[0]);
   if (!src || !m.getLayer(back[1])) return;
-  if (d.twOn) {
+  // 0.88.15 (앱 0.21.28~ 과 같게): 시간 보기에서 끄는 동안 히트맵이 꺼졌다 켜지지 않고 다음 위치로 옮겨 가는 듯 보이게,
+  // 새 데이터를 뒷겹에 넣은 뒤 약 300ms 교차 페이드한다(앞겹 opacity→0, 뒷겹→0.8). 시간 보기 밖에서는 보이는 겹에 바로 놓는다.
+  if (!d.twOn) {
     const fs = m.getSource(front[0]);
     if (!fs) return;
-    cancelAnimationFrame(d.gRaf);
-    d.gRaf = 0;
-    const from = d.gNow || d.gPrev,
-      to2 = geo.features;
-    d.gPrev = geo;
-    if (
-      !from ||
-      !from.features.length ||
-      !to2.length ||
-      to2.length > 1800 ||
-      from.features.length > 1800 ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      m.setPaintProperty(front[1], "heatmap-weight", mxHeatW(hx));
-      fs.setData(geo);
-      d.gNow = null;
-      return;
-    }
-    m.setPaintProperty(
-      front[1],
-      "heatmap-weight",
-      mxHeatW(Math.max(hx, d.gHx || 1)),
-    );
-    d.gHx = hx;
-    const A = from.features,
-      cell = 4,
-      key = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell),
-      hash = new Map();
-    for (const f of A) {
-      const c = f.geometry.coordinates,
-        k = key(c[0], c[1]);
-      (hash.get(k) || hash.set(k, []).get(k)).push(f);
-    }
-    const st = to2.map((f) => {
-      const c = f.geometry.coordinates;
-      let best = null,
-        bd2 = 1e9;
-      for (let dx = -1; dx <= 1; dx++)
-        for (let dy = -1; dy <= 1; dy++)
-          for (const g of hash.get(key(c[0] + dx * cell, c[1] + dy * cell)) ||
-            []) {
-            const e = g.geometry.coordinates,
-              dd = (e[0] - c[0]) ** 2 + (e[1] - c[1]) ** 2;
-            if (dd < bd2) {
-              bd2 = dd;
-              best = g;
-            }
-          }
-      return best
-        ? [
-            best.geometry.coordinates[0],
-            best.geometry.coordinates[1],
-            best.properties.n,
-          ]
-        : [c[0], c[1], 0];
-    });
-    const t0 = performance.now(),
-      D = 420;
-    const step = (now) => {
-      const p = Math.min(1, (now - t0) / D),
-        k = 1 - (1 - p) ** 3;
-      const cur = {
-        type: "FeatureCollection",
-        features: to2.map((f, i) => {
-          const s = st[i],
-            c = f.geometry.coordinates;
-          return {
-            type: "Feature",
-            properties: { n: s[2] + (f.properties.n - s[2]) * k },
-            geometry: {
-              type: "Point",
-              coordinates: [s[0] + (c[0] - s[0]) * k, s[1] + (c[1] - s[1]) * k],
-            },
-          };
-        }),
-      };
-      d.gNow = p < 1 ? cur : null;
-      try {
-        fs.setData(cur);
-      } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
-      if (p < 1) d.gRaf = requestAnimationFrame(step);
-      else {
-        d.gRaf = 0;
-        try {
-          m.setPaintProperty(front[1], "heatmap-weight", mxHeatW(hx));
-        } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
-      }
-    };
-    d.gRaf = requestAnimationFrame(step);
+    m.setPaintProperty(front[1], "heatmap-weight", mxHeatW(hx));
+    fs.setData(geo);
     return;
   }
   const tok = (d.hTok = (d.hTok || 0) + 1);
@@ -201,7 +116,7 @@ export function mxInstall(map, P, d) {
           "heatmap-radius": mxHeatR(d.heatF || 1),
           "heatmap-opacity": i === (d.hf || 0) ? d.hOp || 0.8 : 0,
           "heatmap-opacity-transition": {
-            duration: d.twOn ? 0 : 220,
+            duration: d.twOn ? 300 : 220,
             delay: 0,
           },
           "heatmap-color": [

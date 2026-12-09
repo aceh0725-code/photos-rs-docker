@@ -4,7 +4,7 @@ import { sh } from "../lib/core/shared.js";
 import { notice } from "../lib/snack.js";
 import { csrfToken } from "../lib/core/net.js";
 import { fxMem } from "../lib/core/folders.js";
-import { gpsRedacted } from "../lib/core/gpsredact.js";
+import { gpsMissing } from "../lib/core/gpsredact.js";
 /* 올리기 (0.41.13): 전체 화면 '사진 올리기' + 백그라운드 업로드 + '업로드 대기열'.
  * - 올리기 화면에서 파일을 고르고 '올리기 시작'을 누르면 화면이 닫히고 업로드는 이 페이지가 열려 있는 동안 계속된다 (다른 탭으로 이동·화면 전환과 무관).
  * - 프로필 메뉴의 '업로드 대기열'에서 파일별 크기·속도·진행률을 본다. 앱 자체의 파일 크기 제한은 없다.
@@ -197,20 +197,20 @@ export function install() {
         go.textContent = picked.length ? picked.length + "개 올리기 · " + fmt(total) : ""; go.disabled = !picked.length;
         drawGps();
       }
-      /* 0.82.5 (사용자 요청): 위치(GPS)가 지워진 사진 경고. 이 기기에서 파일의 EXIF 만 읽는다 (올리기는 막지 않는다).
+      /* 0.82.5 (사용자 요청): 위치(GPS) 경고. 0.88.15: 지워졌든 처음부터 없든 위치가 없는 사진이 몇 장인지만 알린다(방법 안내는 하지 않는다). 이 기기에서 파일의 EXIF 만 읽는다 (올리기는 막지 않는다).
          안드로이드는 위치 권한이 없는 앱(크롬)에 사진을 건넬 때 GPS 값을 0 으로 덮는다. 한 장씩 차례로 본다. */
       var gpsOf = new WeakMap(), gpsBusy = false;
       function drawGps() {
         var n = picked.filter(function (f) { return gpsOf.get(f) === true; }).length;
         gw.style.display = n ? "" : "none";
-        gw.textContent = n ? "위치 정보가 지워진 사진이 " + n + "장 있어요. 휴대폰이 사진을 브라우저에 넘길 때 위치(GPS)를 지웠어요. 위치를 남기려면 PC에서 올려 주세요." : "";
+        gw.textContent = n ? "위치(GPS)가 없는 사진이 " + n + "장 있어요." : "";
       }
       function scanGps() {
         if (gpsBusy) return;
         var f = picked.filter(function (x) { return !gpsOf.has(x); })[0];
         if (!f) return;
         gpsBusy = true; gpsOf.set(f, null);
-        gpsRedacted(f).then(function (r) { gpsOf.set(f, r); gpsBusy = false; if (r) drawGps(); scanGps(); });
+        gpsMissing(f).then(function (r) { gpsOf.set(f, r); gpsBusy = false; if (r) drawGps(); scanGps(); });
       }
       /* 0.62.3: 서버가 받는 확장자(사진·동영상)만 목록에 넣는다. 나머지(.pdf 등)는 빼고 안내한다. 서버도 같은 기준으로 다시 거른다(415). */
       var MEDIA_EXT = /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?|dng|mp4|mov|m4v|mkv|avi|webm|3gp)$/i;

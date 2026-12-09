@@ -168,7 +168,7 @@ function setTimeWin(w, final) {
         const fl = MX_HEAT[ctx.C.data.hf || 0][1];
         try {
           mxHeatAll(m, "heatmap-opacity-transition", {
-            duration: w ? 0 : 220,
+            duration: w ? 300 : 220,
             delay: 0,
           });
           m.setPaintProperty(fl, "heatmap-opacity", ctx.C.data.hOp);

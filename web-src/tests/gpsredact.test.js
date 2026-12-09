@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { tiffGpsRedacted, gpsRedactedFrom } from "../src/lib/core/gpsredact.js";
+import { tiffGpsRedacted, gpsRedactedFrom, tiffGpsMissing, gpsMissingFrom } from "../src/lib/core/gpsredact.js";
 
 // 작은 TIFF(EXIF): IFD0 에 GPS 포인터 하나, GPS IFD 에 위도(2)·경도(4). zero 면 안드로이드처럼 값만 0 으로 덮는다.
 function tiff({ zero = false, gps = true, realZero = false } = {}) {
@@ -63,5 +63,25 @@ describe("위치 정보 지워짐 감지", () => {
   it("모르는 형식·깨진 파일은 false", async () => {
     expect(await run(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]))).toBe(false);
     expect(await run(heic(tiff({ zero: true })).subarray(0, 200))).toBe(false);
+  });
+});
+
+describe("위치 없음 감지", () => {
+  const miss = (b) => gpsMissingFrom((s, e) => Promise.resolve(b.subarray(s, Math.min(e, b.length))), b.length);
+  it("TIFF: 지워졌거나 GPS 항목이 없으면 없음, 값이 있으면 있음", () => {
+    expect(tiffGpsMissing(tiff({ zero: true }))).toBe(true);
+    expect(tiffGpsMissing(tiff({ gps: false }))).toBe(true);
+    expect(tiffGpsMissing(tiff())).toBe(false);
+    expect(tiffGpsMissing(tiff({ realZero: true }))).toBe(false);
+    expect(tiffGpsMissing(new Uint8Array(4)), "읽을 수 없으면 모른다").toBe(false);
+  });
+  it("JPEG·HEIC", async () => {
+    expect(await miss(jpeg(tiff()))).toBe(false);
+    expect(await miss(jpeg(tiff({ gps: false })))).toBe(true);
+    expect(await miss(jpeg(tiff({ zero: true })))).toBe(true);
+    expect(await miss(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2])), "EXIF 가 아예 없는 JPEG").toBe(true);
+    expect(await miss(heic(tiff()))).toBe(false);
+    expect(await miss(heic(tiff({ gps: false })))).toBe(true);
+    expect(await miss(new Uint8Array(40)), "모르는 형식").toBe(false);
   });
 });
