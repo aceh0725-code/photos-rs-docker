@@ -22,6 +22,10 @@ export function run(dict, lang, IDX, gal) {
     [/^(\d+)일 연속$/, function (m) { return T(m[1] + "-day streak", "连续 " + m[1] + " 天", m[1] + " 日連続"); }],
     [/^(\d+)일차$/, function (m) { return T("Day " + m[1], "第" + m[1] + "天", m[1] + "日目"); }],   // 0.88.12: 여행 경로 칩 (앱 0.21.23)
     [/^사진 ([\d,]+)장 · ([\d,]+)일$/, function (m) { return T(m[1] + (m[1] === "1" ? " photo" : " photos") + " · " + m[2] + (m[2] === "1" ? " day" : " days"), m[1] + "张照片 · " + m[2] + "天", "写真" + m[1] + "枚 · " + m[2] + "日間"); }],
+    [/^(.+) 여행 사진$/, function (m) { return T(m[1] + " trip photos", m[1] + "旅行照片", m[1] + "旅行の写真"); }],   // 0.88.12: 여행 보기 단추·격자 제목 (앱 0.21.25)
+    [/^(.+) 여행 (\d+)일차 사진$/, function (m) { return T(m[1] + " trip · Day " + m[2] + " photos", m[1] + "旅行第" + m[2] + "天照片", m[1] + "旅行" + m[2] + "日目の写真"); }],
+    [/^여행 사진 ([\d,]+)장$/, function (m) { return T("trip · " + m[1] + " photos", "旅行照片" + m[1] + "张", "旅行の写真" + m[1] + "枚"); }],
+    [/^여행 (\d+)일차 사진 ([\d,]+)장$/, function (m) { return T("trip · Day " + m[1] + " · " + m[2] + " photos", "旅行第" + m[1] + "天照片" + m[2] + "张", "旅行" + m[1] + "日目の写真" + m[2] + "枚"); }],
     [/^(.+) 외 (\d+)곳$/, function (m) { return T(m[1] + " +" + m[2] + " more", m[1] + "等" + m[2] + "处", m[1] + "ほか" + m[2] + "か所"); }],
     [/^여행을 찾는 중이에요$/, function () { return T("Looking for your trips", "正在查找你的旅行", "旅行を探しています"); }],
     [/^해외에서 머문 여행을 찾지 못했어요$/, function () { return T("Couldn't find any trips abroad", "没有找到出国旅行", "海外の旅行が見つかりませんでした"); }],

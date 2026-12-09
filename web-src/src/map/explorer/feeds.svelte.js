@@ -144,7 +144,7 @@ function onEnd() {
       };
       ctx.setRegion(v.z >= 5 ? gxRegion(v.cy, v.cx) || "" : "");
       const L = ctx.locR.current;
-      if (L && !mxInView(L.lat, L.lon, v)) ctx.setLoc(null);
+      if (L && !L.trip && !mxInView(L.lat, L.lon, v)) ctx.setLoc(null);
     }
     if (v || ctx.locR.current) {
       const k = ctx.mem.photos.key({

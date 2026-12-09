@@ -25,9 +25,13 @@ describe("i18n 번역기", () => {
     expect(sh.gxTr("3일차")).toBe("Day 3");
     expect(sh.gxTr("사진 1,234장 · 5일")).toBe("1,234 photos · 5 days");
     expect(sh.gxTr("여행을 찾는 중이에요")).toBe("Looking for your trips");
+    expect(sh.gxTr(" 여행 2일차 사진 14장")).toBe(" trip · Day 2 · 14 photos");
+    expect(sh.gxTr("일본 여행 사진")).toBe("일본 trip photos");
     run(dict, "ja", 2);
     expect(sh.gxTr("3일차")).toBe("3日目");
     expect(sh.gxTr("일본 · 대만 외 2곳")).toBe("일본 · 대만ほか2か所");
+    expect(sh.gxTr(" 여행 사진 1,234장")).toBe(" 旅行の写真1,234枚");
+    expect(sh.gxTr("대만 여행 3일차 사진")).toBe("대만旅行3日目の写真");
     expect(sh.gxTr("아래에서 여행을 골라 보세요")).toBe("下から旅行を選んでください");
     run(dict, "zh", 1);
     expect(sh.gxTr("해외에서 머문 여행을 찾지 못했어요")).toBe("没有找到出国旅行");

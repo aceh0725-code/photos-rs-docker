@@ -86,7 +86,7 @@ function rr(g, x, y, w, h, r) {
   g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h);
 }
 /** 핀 그림: 둥근 정사각 썸네일 + 흰 테두리 + 그림자, 2장 이상이면 오른쪽 위 수 뱃지. 사진이 없으면 회색 칸에 수만 */
-function drawPin(im, n, accent, dpr) {
+function drawPin(im, n, accent, dpr, order = 0, orderColor = "") {
   const side = PIN, all = side + PAD * 2,
     cv = document.createElement("canvas");
   cv.width = cv.height = Math.round(all * dpr);
@@ -130,7 +130,31 @@ function drawPin(im, n, accent, dpr) {
     g.textBaseline = "middle";
     g.fillText(t, cx, cy + 0.5);
   }
+  if (order > 0) {
+    // 0.88.13 (앱 0.21.27): 여행 경로의 차례 뱃지. 왼쪽 위, 높이 18 알약(글자 11 굵게, 너비는 글자에 맞춰 최소 18), 바탕은 경로 선과 같은 3색 위의 한 점
+    const t = String(order);
+    g.font = "bold 11px system-ui,-apple-system,sans-serif";
+    const tw = g.measureText(t).width, h = 18, w = Math.max(h, tw + 10);
+    let cx = PAD + 2;
+    if (cx - w / 2 < 0) cx = w / 2;
+    const cy = PAD + 2;
+    g.fillStyle = orderColor;
+    rr(g, cx - w / 2, cy - h / 2, w, h, h / 2);
+    g.fill();
+    g.strokeStyle = "#fff";
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.fillStyle = "#fff";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(t, cx, cy + 0.5);
+  }
   return { width: cv.width, height: cv.height, data: new Uint8Array(g.getImageData(0, 0, cv.width, cv.height).data.buffer) };
+}
+/** 여행 경로 선과 같은 파랑 → 보라 → 청록 위의 한 점. t = 0(출발)~1(끝) */
+export function mxGlowAt(t) {
+  const C = [[0x5b, 0x6c, 0xff], [0xa2, 0x5c, 0xf6], [0x2d, 0xd4, 0xe4]], x = Math.max(0, Math.min(1, t)) * 2, i = Math.min(Math.floor(x), 1), f = x - i;
+  return "#" + [0, 1, 2].map((k) => Math.round(C[i][k] + (C[i + 1][k] - C[i][k]) * f).toString(16).padStart(2, "0")).join("");
 }
 
 const EMPTY = { type: "FeatureCollection", features: [] };
@@ -199,11 +223,11 @@ export async function mxPlacePins(map, pins, accent, qs) {
 export async function mxPlaceStops(map, stops, accent) {
   const my = ++tok, dpr = Math.min(3, window.devicePixelRatio || 1), feats = [];
   for (let i = 0; i < stops.length; i++) {
-    const s = stops[i], it = s.items[0], name = `pin:${it.id}:${s.items.length}`;
+    const s = stops[i], it = s.items[0], name = `pin:${it.id}:${s.items.length}:o${i + 1}/${stops.length}`;
     if (!map.hasImage(name)) {
       const im = await loadImg(it.id);
       if (my !== tok) return;
-      if (!map.hasImage(name)) map.addImage(name, drawPin(im, s.items.length, accent, dpr), { pixelRatio: dpr });
+      if (!map.hasImage(name)) map.addImage(name, drawPin(im, s.items.length, accent, dpr, i + 1, mxGlowAt(stops.length > 1 ? i / (stops.length - 1) : 0)), { pixelRatio: dpr });
     }
     feats.push({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] }, properties: { img: name, n: s.items.length, si: i } });
   }

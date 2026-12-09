@@ -12,7 +12,7 @@
   import { mxInstall, MX_HEAT } from "../lib/core/map-heat.js";
   import { mxPinsOf, mxPinsInstall, mxPlacePins, mxPinsStop, mxPinCover, mxPlaceStops } from "../lib/core/map-pins.js";
   import { mxCellsGeo, mxCqLoad, mxCqHit } from "../lib/core/map-country.js";
-  import { planTrips, tripSpan } from "../lib/core/trips.js";
+  import { planTrips, tripSpan, tripPlace } from "../lib/core/trips.js";
   import { mxCqColsOf, mxNoop, MX_NONE } from "../lib/core/map-cq.js";
   import { mxPoint, mxPinEl } from "../lib/core/map-sheet.js";
   import { closeOnBack, watch } from "../lib/hooks.svelte.js";
@@ -175,8 +175,10 @@ let trOn = $state.raw(false),
   trTrips = $state.raw(null),
   trNames = $state.raw({}),
   trSel = $state.raw(-1),
-  trDay = $state.raw(-1);
+  trDay = $state.raw(-1),
+  trCount = $state.raw(0); // 지금 그린 경로의 사진 수 (머문 곳들의 사진 합계)
 let trip = null,
+  trHome = null, // 고른 여행의 집 나라 집합 (그 안의 사진은 경로에서 뺀다, 앱 0.21.27)
   trWin = null,
   trFit = "",
   trTok = 0;
@@ -227,23 +229,40 @@ async function trFind() {
     trNote = TR_FAIL;
   }
 }
+// 아래 단추 (앱 0.21.25): "{나라} 여행 [N일차 ]사진 N장". 누르면 그 여행(또는 고른 날)의 기간 전체 사진을 연다(세계 범위 + 기간)
+const trPlace = $derived(trTrips && trSel >= 0 && trTrips[trSel] ? tripPlace(trTrips[trSel], trNames) : "");
+const trDayNo = $derived(trTrips && trSel >= 0 && trDay >= 0 && trTrips[trSel] ? trDay - trTrips[trSel].d0 + 1 : 0);
+function trOpenPhotos() {
+  if (!trWin) return;
+  // 열 격자: 그 경로의 머문 곳을 모두 담은 경계(머문 곳 박스의 합집합에 사방 0.01도)와 기간으로 건 사진 (앱 0.21.27)
+  const sb = ((trip && trip.stops) || []).map((x) => x.box);
+  if (!sb.length) return;
+  const m = 0.01, box = { west: Math.min(...sb.map((b) => b.west)) - m, south: Math.min(...sb.map((b) => b.south)) - m, east: Math.max(...sb.map((b) => b.east)) + m, north: Math.max(...sb.map((b) => b.north)) + m };
+  setLoc({ n: trCount, trip: trPlace + " 여행" + (trDayNo ? ` ${trDayNo}일차` : "") + " 사진", box: { ...box, t_from: trWin.f, t_to: trWin.t } });
+  pgOpen = true;
+}
 function trPick(i) {
   const t = trTrips && trTrips[i];
   if (!t) return;
   trSel = i;
   trDay = -1;
+  trHome = t.home;
+  loc && loc.trip && setLoc(null);
   trLoad(tripSpan(t.d0, t.d1));
 }
 function trPickDay(d) {
   const t = trTrips && trTrips[trSel];
   if (!t) return;
   trDay = d;
+  trHome = t.home;
+  loc && loc.trip && setLoc(null);
   trLoad(d < 0 ? tripSpan(t.d0, t.d1) : tripSpan(d, d + 1));
 }
 async function trLoad(w) {
   const my = ++trTok;
   trWin = w;
   trip = null;
+  trCount = 0;
   trDraw();
   trNote = "경로를 그리는 중이에요";
   try {
@@ -264,6 +283,29 @@ async function trLoad(w) {
       cursor = j.has_more && j.next_cursor ? j.next_cursor : null;
       if (cursor && ++pages >= 10) (cut = true), (cursor = null);
     } while (cursor);
+    // 집 나라에서 출발한 구간은 그리지 않는다: 집 나라 안의 사진(출발 공항 등)은 머문 곳을 만들기 전에 뺀다 (앱 0.21.27)
+    let keep = pts;
+    if (trHome && trHome.length) {
+      const G2 = await mxCqLoad();
+      if (my !== trTok) return;
+      const home = new Set(trHome), memo = new Map();
+      keep = [];
+      for (let i = 0; i < pts.length; ) {
+        const t0 = performance.now();
+        for (; i < pts.length && performance.now() - t0 < 8; i++) {
+          const p = pts[i], k = p.lat.toFixed(2) + "," + p.lon.toFixed(2);
+          let c = memo.get(k);
+          if (c === undefined) memo.set(k, (c = (h => (h >= 0 ? G2.c[h].f.properties.id : null))(mxCqHit(G2, p.lat, p.lon))));
+          home.has(c) || keep.push(p);
+        }
+        if (i < pts.length) {
+          await new Promise((r) => setTimeout(r));
+          if (my !== trTok) return;
+        }
+      }
+    }
+    pts.length = 0;
+    pts.push(...keep);
     pts.sort((a, b) => a.ms - b.ms);
     const stops = [];
     let cur = [];
@@ -289,6 +331,7 @@ async function trLoad(w) {
     }
     close();
     trip = { stops, cut };
+    trCount = stops.reduce((a, x) => a + x.items.length, 0);
     trNote = !stops.length ? "이 기간에는 위치가 있는 사진이 없어요" : cut ? "사진이 많아 최근 3,000장까지만 이었어요" : null;
     trDraw();
   } catch (e) {
@@ -301,7 +344,7 @@ function trDraw() {
   const m = C.map, st = (trOn && trip && trip.stops) || [], feats = [];
   for (let i = 1; i < st.length; i++) {
     const a = st[i - 1], b = st[i];
-    feats.push({ type: "Feature", geometry: { type: "LineString", coordinates: [[a.lon, a.lat], [b.lon, b.lat]] }, properties: { gap: b.t0 - a.t1 > 6 * 36e5 ? 1 : 0 } });
+    feats.push({ type: "Feature", geometry: { type: "LineString", coordinates: [[a.lon, a.lat], [b.lon, b.lat]] }, properties: { gap: b.t0 - a.t1 > 6 * 36e5 ? 1 : 0, t: (i - 0.5) / (st.length - 1) } });
   }
   C.data.trip = { type: "FeatureCollection", features: feats };
   if (!m) return;
@@ -312,11 +355,14 @@ function trDraw() {
   const k = trWin.f + "|" + trWin.t;
   if (trFit !== k) {
     trFit = k;
-    if (st.length === 1) m.easeTo({ center: [st[0].lon, st[0].lat], zoom: 14, duration: 450 });
+    // 0.88.12 (앱 0.21.25): 여행은 넓게 보인다. 머문 곳을 모두 담고 둘레(위·아래·좌·우)에 각각 폭의 60% 를 더 둔다(폭이 0.02도 미만이면 0.02도 기준).
+    // 확대는 10 을 넘기지 않고, 한 곳뿐이면 9
+    if (st.length === 1) m.easeTo({ center: [st[0].lon, st[0].lat], zoom: 9, duration: 450 });
     else {
       let s = 90, n = -90, w = 180, e = -180;
       for (const p of st) (s = Math.min(s, p.lat)), (n = Math.max(n, p.lat)), (w = Math.min(w, p.lon)), (e = Math.max(e, p.lon));
-      m.fitBounds([[w, s], [e, n]], { padding: { left: 48, top: 84, right: 80, bottom: desk ? 200 : 270 }, maxZoom: 15, duration: 450 });
+      const sa = Math.max(n - s, 0.02) * 0.6, so = Math.max(e - w, 0.02) * 0.6;
+      m.fitBounds([[Math.max(-180, w - so), Math.max(-85, s - sa)], [Math.min(180, e + so), Math.min(85, n + sa)]], { padding: { left: 48, top: 84, right: 80, bottom: desk ? 200 : 270 }, maxZoom: 10, duration: 450 });
     }
   }
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--bx-blue").trim() || "#4b4fd9";
@@ -331,9 +377,12 @@ function trSet(on) {
   trTrips = null;
   trSel = -1;
   trDay = -1;
+  trCount = 0;
+  trHome = null;
   trNote = on ? TR_FIND : null;
   on && trFind();
-  on ? setLoc(null) : mxPinsStop();
+  if (on || (loc && loc.trip)) setLoc(null);
+  on || mxPinsStop();
   phLayers();
   on || trDraw();
 }
@@ -782,7 +831,7 @@ const title = $derived(empty
     ? "위치가 있는 사진이 없어요"
     : count == null
       ? "사진"
-      : `${loc ? "이 위치 " : ""}사진 ${isExact ? "" : "약 "}${mxNum(count)}장`);
+      : `${loc && !loc.trip ? "이 위치 " : ""}사진 ${isExact ? "" : "약 "}${mxNum(count)}장`);
 
 const capped = $derived(cqSelId
     ? false
@@ -1015,6 +1064,10 @@ let pgOpen = $state(false);
 const pg = $derived(!desk && ((pgOpen && !cqViewOn) || fp || cqViewOn));
 const pgOn = $derived(!desk && pgOpen && !cqViewOn);
 closeOnBack(() => pgOn, () => (pgOpen = false));
+// 여행 사진 격자를 닫으면 그 범위도 푼다 (폰)
+$effect(() => {
+  if (!desk && !pgOpen && untrack(() => loc && loc.trip)) setLoc(null);
+});
 // 뒤로 가기(앱과 같게): 고른 곳이 있으면 먼저 풀고, 한 번 더 누르면 기본 보기로
 const cqSelOn = $derived(!desk && !!cq && !!cq.sel && !cq.view);
 closeOnBack(() => cqSelOn, () => setCq((o) => (o ? { ...o, sel: null } : o)));
@@ -1051,8 +1104,8 @@ $effect(() => {
   if (!fp && !pg) return;
   // 고른 곳의 사진을 볼 때는 앱처럼 머리에 그곳 이름(해를 골랐으면 "· N년")
   const sel = cqViewOn && cq.sel;
-  bar.title = sel ? sel.name + (sel.yy ? ` · ${sel.yy}년` : "") : fp ? (fpC ? fpC.name + " 발자취" : "발자취") : loc ? (loc.stay ? "머문 곳의 사진" : "이곳의 사진") : fl ? `${flKind} ${flName}의 사진` : "지도 범위의 사진";
-  bar.back = sel ? cqBack : fp ? (fpC ? () => (fpC = null) : closeFp) : () => (pgOpen = false);
+  bar.title = sel ? sel.name + (sel.yy ? ` · ${sel.yy}년` : "") : fp ? (fpC ? fpC.name + " 발자취" : "발자취") : loc ? (loc.trip || (loc.stay ? "머문 곳의 사진" : "이곳의 사진")) : fl ? `${flKind} ${flName}의 사진` : "지도 범위의 사진";
+  bar.back = sel ? cqBack : fp ? (fpC ? () => (fpC = null) : closeFp) : () => ((pgOpen = false), loc && loc.trip && setLoc(null));
   return () => {
     bar.title = null;
     bar.back = null;
@@ -1135,7 +1188,7 @@ $effect(() => pillSet(mxPill));
       type="button"
       class="mx-chip"
       onclick={() => setLoc(null)}
-      aria-label="위치 선택 해제">이 위치만{@render ico("M18 6L6 18M6 6l12 12", 14)}</button>{/if}<i
+      aria-label="위치 선택 해제">{loc.trip ? "여행 사진만" : "이 위치만"}{@render ico("M18 6L6 18M6 6l12 12", 14)}</button>{/if}<i
       class="mx-bar"
       aria-hidden="true"></i></div>{#if cq &&
       cq.st === "ready" &&
@@ -1181,7 +1234,10 @@ $effect(() => pillSet(mxPill));
     onclick={() => trNote === TR_FAIL && (trTrips ? trWin && trLoad(trWin) : trFind())}>{trNote}</p>{/if}{@render flPill()}{#if cq && cq.st === "ready" && cq.sel && !pg}<button
     type="button"
     class="mx-xfab"
-    onclick={() => cqFly({ name: cq.sel.name, n: cq.sel.n, id: cq.sel.id, kr: !!cq.sel.kr, yy: 0 })}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span>{`${cq.sel.name} 사진 ${mxNum(cq.sel.n)}장`}</span></button>{:else if !pg && count > 0 && !(cq && cq.st !== "ready")}<button
+    onclick={() => cqFly({ name: cq.sel.name, n: cq.sel.n, id: cq.sel.id, kr: !!cq.sel.kr, yy: 0 })}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span>{`${cq.sel.name} 사진 ${mxNum(cq.sel.n)}장`}</span></button>{:else if trOn}{#if !pg && trSel >= 0 && trCount > 0}<button
+    type="button"
+    class="mx-xfab"
+    onclick={trOpenPhotos}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span class="mx-fbt mx-fbt-t"><b>{trPlace}</b><span>{trDayNo ? ` 여행 ${trDayNo}일차 사진 ${mxNum(trCount)}장` : ` 여행 사진 ${mxNum(trCount)}장`}</span></span></button>{/if}{:else if !pg && count > 0 && !(cq && cq.st !== "ready")}<button
     type="button"
     class="mx-xfab"
     onclick={() => (pgOpen = true)}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}{#if fl && !loc}<span class="mx-fbt"><span>{flKind + " "}</span><b>{flName}</b><span>의 사진 {mxNum(count)}장</span></span>{:else}<span>{`${loc ? (loc.stay ? "머문 곳의 사진" : "이곳의 사진") : "지도 범위의 사진"} ${mxNum(count)}장`}</span>{/if}</button>{/if}{/snippet}

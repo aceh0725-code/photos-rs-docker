@@ -136,7 +136,7 @@ http 로 같은 네트워크에서 접속하려면 `API_BIND=0.0.0.0` 과 `APP_C
 
 ## 새 버전으로 바꾸기 (이전에 설치한 경우)
 
-1. 새 `photos-rs` 폴더의 파일로 `/volume1/docker/photos-rs`를 갱신하되, 기존 `.env`, `pgdata`, `derivatives`, `secrets`는 보존합니다. 배포 ZIP에는 새 `.env`가 포함되지 않습니다. 이미지 태그는 `PHOTOS_RS_TAG`(기본 v0.88.12)만 읽으므로 예전 `.env`의 `PHOTOS_TAG`/`GALLERY_TAG`는 신경 쓰지 않아도 됩니다.
+1. 새 `photos-rs` 폴더의 파일로 `/volume1/docker/photos-rs`를 갱신하되, 기존 `.env`, `pgdata`, `derivatives`, `secrets`는 보존합니다. 배포 ZIP에는 새 `.env`가 포함되지 않습니다. 이미지 태그는 `PHOTOS_RS_TAG`(기본 v0.88.13)만 읽으므로 예전 `.env`의 `PHOTOS_TAG`/`GALLERY_TAG`는 신경 쓰지 않아도 됩니다.
    - ZIP 을 풀면 맨 위에 `photos-rs` 폴더가 하나 더 있습니다. `/volume1/docker/photos-rs` 안에 그대로 풀면 `photos-rs/photos-rs` 로 들어가 예전 파일이 그대로 남고, 다시 빌드해도 예전 버전으로 뜹니다. 안쪽 폴더의 내용을 꺼내 덮어쓰세요.
    - 덮어쓴 뒤 File Station 에서 `/docker/photos-rs/VERSION` 파일을 열어 새 버전 번호인지 확인합니다. 예전 번호라면 파일이 바뀌지 않은 것입니다.
 2. 이미지는 하나(`photos-rs`)이고 `worker`가 빌드하면 `api`도 같은 이미지를 씁니다. 업데이트할 때는 `sudo docker compose up -d --build --remove-orphans`로 다시 빌드·재생성합니다 (`--remove-orphans`는 이제 쓰지 않는 예전 `media` 컨테이너를 지웁니다). Container Manager에서는 프로젝트의 빌드/재생성 기능을 이용합니다.

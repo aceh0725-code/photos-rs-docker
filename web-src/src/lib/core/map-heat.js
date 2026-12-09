@@ -301,9 +301,11 @@ export function mxInstall(map, P, d) {
     }
   }
   // 0.88.9 (앱 0.21.22 와 같게): 여행 경로의 선. 6시간 넘게 빈 사이는 점선
+  // 0.88.13 (앱 0.21.27): 색은 출발에서 끝으로 파랑 → 보라 → 청록. 선은 구간마다 속성 t = 그 구간이 경로의 어디쯤인지(0~1)
+  const TRIP_COLOR = ["interpolate", ["linear"], ["get", "t"], 0, "#5B6CFF", 0.5, "#A25CF6", 1, "#2DD4E4"];
   add("mx-trip", { type: "geojson", data: d.trip || MX_EMPTY });
-  L({ id: "mx-trip", type: "line", source: "mx-trip", filter: ["==", ["get", "gap"], 0], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": P.clu, "line-width": 3, "line-opacity": 0.85 } });
-  L({ id: "mx-trip-gap", type: "line", source: "mx-trip", filter: ["==", ["get", "gap"], 1], layout: { "line-cap": "round" }, paint: { "line-color": P.clu, "line-width": 2.5, "line-opacity": 0.7, "line-dasharray": [1.5, 2] } });
+  L({ id: "mx-trip", type: "line", source: "mx-trip", filter: ["==", ["get", "gap"], 0], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": TRIP_COLOR, "line-width": 3.5, "line-opacity": 0.9 } });
+  L({ id: "mx-trip-gap", type: "line", source: "mx-trip", filter: ["==", ["get", "gap"], 1], layout: { "line-cap": "round" }, paint: { "line-color": TRIP_COLOR, "line-width": 2.5, "line-opacity": 0.7, "line-dasharray": [1.5, 2] } });
   L({
     id: "mx-me",
     type: "circle",

@@ -2899,3 +2899,5 @@ body .lp-pill .lp-pb span{font-size:12px;font-weight:500}
 .mx-trp-chip.on span,.mx-trp-card.on span{color:var(--tp-sel-s)}
 :root[data-theme="dark"] .mx-trp{--tp-bg:#24233a;--tp-on:#2a2950;--tp-t:#ecebf5;--tp-s:#a3a1bc;--tp-sel-s:#dde1ff}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mx-trp{--tp-bg:#24233a;--tp-on:#2a2950;--tp-t:#ecebf5;--tp-s:#a3a1bc;--tp-sel-s:#dde1ff}}
+/* 0.88.12 (앱 0.21.25): 여행 보기 아래 단추의 나라 이름은 최대 160 */
+.mx-fbt-t b{max-width:160px}
