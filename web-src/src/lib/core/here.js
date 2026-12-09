@@ -26,7 +26,7 @@ function show(title, lines, place) {
 function fmt(n) { return Math.round(n).toLocaleString("ko-KR"); }
 function check(pos) {
   var q = "lat=" + pos.coords.latitude.toFixed(4) + "&lon=" + pos.coords.longitude.toFixed(4) + (pos.coords.altitude != null && isFinite(pos.coords.altitude) ? "&alt=" + pos.coords.altitude.toFixed(0) : "");
-  var sc = (window.__gxScope && window.__gxScope()) || "personal";
+  var sc = (window.__gxScope && window.__gxScope()) || "all";
   fetch("/api/discover/here?" + q + "&scope=" + encodeURIComponent(sc), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
     if (!d || !d.total_located) return;
     var lines = [], title = null, la = pos.coords.latitude, lo = pos.coords.longitude;

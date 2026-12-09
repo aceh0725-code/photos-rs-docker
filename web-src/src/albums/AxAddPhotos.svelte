@@ -28,7 +28,7 @@ function more(first) {
     if (loading.current) return;
     if (!first && !nx.current) return;
     loading.current = true;
-    const q = ["limit=300", "scope=" + encodeURIComponent(gxScope)];
+    const q = ["limit=300", "scope=" + encodeURIComponent(gxScope())];
     if (!first && nx.current)
       q.push("cursor=" + encodeURIComponent(nx.current));
     axApi("/api/timeline?" + q.join("&"))

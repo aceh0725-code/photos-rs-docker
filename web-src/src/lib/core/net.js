@@ -22,7 +22,7 @@ export function scoped(url) {
     if (!key) return url;
     const rest = q < 0 ? "" : url.slice(q + 1);
     if (new RegExp("(^|&)" + key + "=").test(rest)) return url;
-    const v = localStorage.getItem("gx.scope") || "personal";
+    const v = localStorage.getItem("gx.scope") || "all";
     if (v !== "personal" && v !== "shared" && v.indexOf("keys:") !== 0) return url;
     return path + "?" + (rest ? rest.replace(/&$/, "") + "&" : "") + key + "=" + encodeURIComponent(v);
   } catch {
@@ -77,7 +77,7 @@ export const authApi = {
         if (
           !window.__gxTl &&
           localStorage.getItem("gx.noscope") !== "1" &&
-          (localStorage.getItem("gx.scope") || "personal") === "personal"
+          (localStorage.getItem("gx.scope") || "all") === "all"
         )
           window.__gxTl = fetch("/api/timeline?limit=200", {
             credentials: "same-origin",

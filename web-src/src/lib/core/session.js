@@ -40,9 +40,10 @@ export function gxScope() {
     // 0.81.0: 설정 > 보이는 폴더에서 고른 폴더만 (keys:키,키)
     if (v && v.indexOf("keys:") === 0) return v;
     if (localStorage.getItem("gx.noscope") === "1") return "all";
-    return v === "all" || v === "personal" || v === "shared" ? v : "personal";
+    // 0.88.10 (앱과 같게): 고른 적이 없으면 전체
+    return v === "all" || v === "personal" || v === "shared" ? v : "all";
   } catch {
-    return "personal";
+    return "all";
   }
 }
 
@@ -200,7 +201,8 @@ export let gxLastAcct = null;
 
 export function resetGxLastAcct() { gxLastAcct = null; }
 
-export function gxWipe() {
+/* 0.88.10 (앱과 같게): 같은 계정의 로그아웃은 보이는 폴더(gx.scope)를 남긴다(keepScope). 다른 계정으로 바뀔 때만 지운다(폴더 키가 계정마다 다르다). */
+export function gxWipe(keepScope) {
   gxFavS.ids = new Set();
   gxFavS.loaded = false;
   try {
@@ -213,9 +215,9 @@ export function gxWipe() {
       "gx.ax1",
       "mx.me",
       "gx.s",
-      "gx.scope",
     ])
       localStorage.removeItem(k);
+    if (!keepScope) localStorage.removeItem("gx.scope");
     localStorage.setItem("gx.ep", String(Date.now()));
   } catch { /* 의도: 저장소를 쓸 수 없는 환경(사생활 보호 모드 등)이면 건너뜀 */ }
   try {

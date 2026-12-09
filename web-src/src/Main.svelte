@@ -291,8 +291,6 @@
     get Ae() { return Ae; },
     get loadTab() { return loadTab; },
     get i() { return i; },
-    get gxTm() { return gxTm; }, set gxTm(v) { gxTm = v; },
-    get gxN() { return gxN; }, set gxN(v) { gxN = v; },
     get gxMenu() { return gxMenu; }, set gxMenu(v) { gxMenu = v; },
     get cols() { return cols; },
     get width() { return width; },

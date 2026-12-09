@@ -12,12 +12,6 @@ import { hasTimeline, prefetchTimeline } from "../lib/timeline.svelte.js";
 export function useScopeAndWarm(ctx) {
   $effect(() => {
     sh.gxSetScope = (v) => {
-      const M = {
-        all: "전체 사진 · 개인 폴더와 공유 폴더를 모두 보여줘요",
-        personal: "개인 사진 · 내 개인 폴더의 사진만 보여줘요",
-        shared: "공유 사진 · 공유 폴더의 사진만 보여줘요",
-        keys: "보이는 폴더를 바꿨어요 · 켠 폴더의 사진만 보여줘요",
-      };
       try {
         localStorage.setItem("gx.scope", v);
         localStorage.removeItem("gx.tl");
@@ -30,9 +24,6 @@ export function useScopeAndWarm(ctx) {
         const s = document.querySelector("[data-testid=scroller]");
         s && (s.scrollTop = 0);
       } catch { /* 의도: 브라우저가 그 기능을 지원하지 않거나 허용하지 않으면 건너뜀 */ }
-      ctx.gxN = M[v] || (String(v).indexOf("keys:") === 0 ? M.keys : M.all);
-      clearTimeout(ctx.gxTm);
-      ctx.gxTm = setTimeout(() => (ctx.gxN = null), 3200);
     };
     return () => {
       sh.gxSetScope = null;

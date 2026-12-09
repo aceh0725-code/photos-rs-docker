@@ -41,7 +41,7 @@
   }
   async function onLogout() {
     const lo2 = authApi.logout();
-    gxWipe();
+    gxWipe(true);
     resetGxLastAcct();
     try {
       localStorage.removeItem("gx.tl");

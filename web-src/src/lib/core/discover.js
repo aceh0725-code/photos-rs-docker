@@ -59,7 +59,7 @@ export function rcSave(scope, r) {
   } catch { /* 의도: 저장소를 쓸 수 없는 환경(사생활 보호 모드 등)이면 건너뜀 */ }
 }
 
-export const rcScope = (s) => (s === "shared" || s === "all" || (typeof s === "string" && s.indexOf("keys:") === 0) ? s : "personal");
+export const rcScope = (s) => (s === "shared" || s === "personal" || (typeof s === "string" && s.indexOf("keys:") === 0) ? s : "all");
 
 export function rcPlan(cards, seed) {
   const R = rcRng(seed),
