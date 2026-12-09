@@ -76,7 +76,9 @@ function tcCells(T, w) {
     return out;
   }
 // 0.88.7 (앱 0.21.19 와 같게, 폰): 그 시간대에 사진이 주로 있는 곳을 따라간다. 1도 칸마다 수를 더해 가장 많은 칸과
-// 그 둘레 3×3 의 칸들에 맞춘 가운데로(확대는 12까지). 그 가운데가 이미 화면 안쪽 60% 에 있으면 그대로 둔다
+// 그 둘레 3×3 의 칸들의 상자 가운데로. 0.88.12 (앱 0.21.23): 확대는 늘 3.5(대륙 크기)로 고정하고 가운데만 옮긴다.
+// 상자 가운데가 화면 안쪽 60% 밖이거나 지금 확대가 3.5+1 보다 크면 옮긴다(가운데와 확대를 한 번에 easeTo)
+const TIME_ZOOM = 3.5;
 function follow(m, all, final) {
     const sum = new Map();
     let top = null, most = 0;
@@ -100,9 +102,8 @@ function follow(m, all, final) {
     try {
       const b = m.getBounds(), bw = b.getWest(), be = b.getEast(), bs = b.getSouth(), bn = b.getNorth(),
         dx = (be - bw) * 0.2, dy = (bn - bs) * 0.2;
-      if (cy >= bs + dy && cy <= bn - dy && mxInView(cy, cx, { w: bw + dx, e: be - dx, s: -90, n: 90 })) return;
-      const cam = m.cameraForBounds([[w, s], [e, n]], { padding: 64 });
-      m.easeTo({ center: [cx, cy], zoom: Math.min(12, (cam && cam.zoom) || 12), duration: final ? 450 : 300 });
+      if (m.getZoom() <= TIME_ZOOM + 1 && cy >= bs + dy && cy <= bn - dy && mxInView(cy, cx, { w: bw + dx, e: be - dx, s: -90, n: 90 })) return;
+      m.easeTo({ center: [cx, cy], zoom: TIME_ZOOM, duration: final ? 450 : 300 });
     } catch { /* 의도: 지도·WebGL 객체가 이미 정리된 뒤에 불려도 무시 */ }
   }
 function tcShow(w, final) {

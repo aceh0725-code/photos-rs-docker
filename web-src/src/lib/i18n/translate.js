@@ -20,6 +20,12 @@ export function run(dict, lang, IDX, gal) {
     [/^링크를 받은 사람은 로그인 없이 "(.+)" 앨범을 볼 수 있어요\. 앨범에 사진을 더하거나 빼면 바로 반영돼요\.$/, function (m) { return T('Anyone with the link can view the album "' + m[1] + '" without signing in. Adding or removing photos is reflected right away.', "收到链接的人无需登录即可查看相册“" + m[1] + "”。添加或移除照片会立即生效。", "リンクを受け取った人はログインなしでアルバム「" + m[1] + "」を見られます。写真を追加・削除するとすぐに反映されます。"); }],
     [/^링크를 받은 사람은 로그인 없이 선택한 사진 ([\d,]+)장만 볼 수 있어요\.(?: \((\d+)장까지만 담겨요\))?$/, function (m) { var cap = m[2] ? T(" (only up to " + m[2] + " are included)", "(最多只包含 " + m[2] + " 张)", "(" + m[2] + " 枚までしか入りません)") : ""; return T("Anyone with the link can view only the " + m[1] + " selected photos without signing in." + cap, "收到链接的人无需登录,只能查看所选的 " + m[1] + " 张照片。" + cap, "リンクを受け取った人はログインなしで、選択した写真 " + m[1] + " 枚だけを見られます。" + cap); }],
     [/^(\d+)일 연속$/, function (m) { return T(m[1] + "-day streak", "连续 " + m[1] + " 天", m[1] + " 日連続"); }],
+    [/^(\d+)일차$/, function (m) { return T("Day " + m[1], "第" + m[1] + "天", m[1] + "日目"); }],   // 0.88.12: 여행 경로 칩 (앱 0.21.23)
+    [/^사진 ([\d,]+)장 · ([\d,]+)일$/, function (m) { return T(m[1] + (m[1] === "1" ? " photo" : " photos") + " · " + m[2] + (m[2] === "1" ? " day" : " days"), m[1] + "张照片 · " + m[2] + "天", "写真" + m[1] + "枚 · " + m[2] + "日間"); }],
+    [/^(.+) 외 (\d+)곳$/, function (m) { return T(m[1] + " +" + m[2] + " more", m[1] + "等" + m[2] + "处", m[1] + "ほか" + m[2] + "か所"); }],
+    [/^여행을 찾는 중이에요$/, function () { return T("Looking for your trips", "正在查找你的旅行", "旅行を探しています"); }],
+    [/^해외에서 머문 여행을 찾지 못했어요$/, function () { return T("Couldn't find any trips abroad", "没有找到出国旅行", "海外の旅行が見つかりませんでした"); }],
+    [/^아래에서 여행을 골라 보세요$/, function () { return T("Pick a trip below", "请在下方选择一次旅行", "下から旅行を選んでください"); }],
     [/^([\d.]+)시간$/, function (m) { return T(m[1] + " h", m[1] + " 小时", m[1] + " 時間"); }],
     [/^(\d+)시간 (\d+)분$/, function (m) { return T(m[1] + " h " + m[2] + " min", m[1] + " 小时 " + m[2] + " 分", m[1] + " 時間 " + m[2] + " 分"); }],
     [/^(북위|남위) ([\d.]+)°$/, function (m) { var n = m[1] === "북위"; return T(m[2] + "° " + (n ? "N" : "S"), (n ? "北纬 " : "南纬 ") + m[2] + "°", (n ? "北緯 " : "南緯 ") + m[2] + "°"); }],

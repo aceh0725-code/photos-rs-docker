@@ -11,7 +11,8 @@
   import { mxDark, mxPal, mxStyleOnline, mxStyleOffline } from "../lib/core/map-style.js";
   import { mxInstall, MX_HEAT } from "../lib/core/map-heat.js";
   import { mxPinsOf, mxPinsInstall, mxPlacePins, mxPinsStop, mxPinCover, mxPlaceStops } from "../lib/core/map-pins.js";
-  import { mxCellsGeo } from "../lib/core/map-country.js";
+  import { mxCellsGeo, mxCqLoad, mxCqHit } from "../lib/core/map-country.js";
+  import { planTrips, tripSpan } from "../lib/core/trips.js";
   import { mxCqColsOf, mxNoop, MX_NONE } from "../lib/core/map-cq.js";
   import { mxPoint, mxPinEl } from "../lib/core/map-sheet.js";
   import { closeOnBack, watch } from "../lib/hooks.svelte.js";
@@ -20,6 +21,7 @@
   import MxCqList from "../map/MxCqList.svelte";
   import MxMapCanvas from "../map/MxMapCanvas.svelte";
   import MxTime from "../map/MxTime.svelte";
+  import MxTrip from "../map/MxTrip.svelte";
   import MxFilterPick from "../map/MxFilterPick.svelte";
   import MxPlaceSearch from "../map/MxPlaceSearch.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -166,17 +168,77 @@ function phLayers() {
 }
 // 0.88.9 (앱 0.21.22 Trip.kt 와 같게): 여행 경로. 시간 막대에서 고른 기간(손을 뗄 때)의 위치 있는 사진을 시간 순서로 늘어놓고,
 // 머문 곳(중심에서 300m 안, 직전 사진에서 3시간 안)으로 묶어 직선으로 잇는다. 실제 지나간 길이 아니라 사진 찍은 곳끼리의 선
+// 0.88.12 (앱 0.21.23 TripPlan.kt): 시간 막대 대신 해외여행 고르기. 사진이 가장 많은 나라를 집으로 보고, 집 밖 날들을 한 여행으로 묶어
+// 카드로 놓는다(lib/core/trips.js). 카드를 누르면 그 여행 전체, 칩의 날을 누르면 그날 하루의 경로를 같은 방식으로 그린다
 let trOn = $state.raw(false),
-  trNote = $state.raw(null);
+  trNote = $state.raw(null),
+  trTrips = $state.raw(null),
+  trNames = $state.raw({}),
+  trSel = $state.raw(-1),
+  trDay = $state.raw(-1);
 let trip = null,
   trWin = null,
   trFit = "",
   trTok = 0;
-const TR_HINT = "아래 막대에서 기간을 고르면 그동안 다닌 곳을 이어 그려요",
+const TR_FIND = "여행을 찾는 중이에요",
+  TR_NONE = "해외에서 머문 여행을 찾지 못했어요",
+  TR_HINT = "아래에서 여행을 골라 보세요",
   TR_FAIL = "경로를 불러오지 못했어요 · 눌러서 다시 시도";
 function trMeters(a, b, c, d) {
   const r = Math.PI / 180, h = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2;
   return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+const trIsoOf = new WeakMap();
+async function trFind() {
+  const my = ++trTok;
+  trTrips = null;
+  trSel = -1;
+  trDay = -1;
+  trNote = TR_FIND;
+  try {
+    const [T, G2] = await Promise.all([tcLoad(), mxCqLoad()]);
+    if (my !== trTok) return;
+    if (!T) throw new Error("trip cells");
+    // 칸 중심 → 나라(나라 보기와 같은 판정). 쓰는 칸만, 8ms 씩 끊어서
+    let iso = trIsoOf.get(T);
+    if (!iso) trIsoOf.set(T, (iso = new Map()));
+    const used = [...new Set(T.cell)];
+    for (let i = 0; i < used.length; ) {
+      const t0 = performance.now();
+      for (; i < used.length && performance.now() - t0 < 8; i++) {
+        const c = used[i];
+        if (iso.has(c)) continue;
+        const k = mxCqHit(G2, T.cells[c][0], T.cells[c][1]);
+        iso.set(c, k >= 0 ? G2.c[k].f.properties.id : null);
+      }
+      if (i < used.length) {
+        await new Promise((r) => setTimeout(r));
+        if (my !== trTok) return;
+      }
+    }
+    const names = {};
+    for (const r of G2.c) names[r.f.properties.id] = r.f.properties.n;
+    trNames = names;
+    trTrips = planTrips(T, (c) => iso.get(c) ?? null, Math.floor(Date.now() / 864e5) + 1);
+    trNote = trTrips.length ? TR_HINT : TR_NONE;
+  } catch (e) {
+    if (my !== trTok) return;
+    noted("해외여행 찾기", e);
+    trNote = TR_FAIL;
+  }
+}
+function trPick(i) {
+  const t = trTrips && trTrips[i];
+  if (!t) return;
+  trSel = i;
+  trDay = -1;
+  trLoad(tripSpan(t.d0, t.d1));
+}
+function trPickDay(d) {
+  const t = trTrips && trTrips[trSel];
+  if (!t) return;
+  trDay = d;
+  trLoad(d < 0 ? tripSpan(t.d0, t.d1) : tripSpan(d, d + 1));
 }
 async function trLoad(w) {
   const my = ++trTok;
@@ -254,7 +316,7 @@ function trDraw() {
     else {
       let s = 90, n = -90, w = 180, e = -180;
       for (const p of st) (s = Math.min(s, p.lat)), (n = Math.max(n, p.lat)), (w = Math.min(w, p.lon)), (e = Math.max(e, p.lon));
-      m.fitBounds([[w, s], [e, n]], { padding: { left: 48, top: 84, right: 80, bottom: 200 }, maxZoom: 15, duration: 450 });
+      m.fitBounds([[w, s], [e, n]], { padding: { left: 48, top: 84, right: 80, bottom: desk ? 200 : 270 }, maxZoom: 15, duration: 450 });
     }
   }
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--bx-blue").trim() || "#4b4fd9";
@@ -266,7 +328,11 @@ function trSet(on) {
   trip = null;
   trWin = null;
   trFit = "";
-  trNote = on ? TR_HINT : null;
+  trTrips = null;
+  trSel = -1;
+  trDay = -1;
+  trNote = on ? TR_FIND : null;
+  on && trFind();
   on ? setLoc(null) : mxPinsStop();
   phLayers();
   on || trDraw();
@@ -1096,7 +1162,7 @@ $effect(() => pillSet(mxPill));
   class="mx-status"
   role="status"><i
     class="mx-spin"></i><p>지도를 준비하는 중</p></div>{/if}{/snippet}
-{#snippet mob()}{#if tmOn}<MxTime {tz} scrub={true} loadTc={tcLoad} onWin={setTimeWin} />{:else if trOn}<MxTime {tz} scrub={true} loadTc={tcLoad} onWin={(w, final) => final && w && trLoad(w)} />{/if}<div
+{#snippet mob()}{#if tmOn}<MxTime {tz} scrub={true} loadTc={tcLoad} onWin={setTimeWin} />{:else if trOn && trTrips && trTrips.length}<MxTrip trips={trTrips} names={trNames} sel={trSel} day={trDay} onTrip={trPick} onDay={trPickDay} />{/if}<div
     class="mx-fabs"><button
       type="button"
       class="mx-fab mx-gps2"
@@ -1112,14 +1178,14 @@ $effect(() => pillSet(mxPill));
     role="status">{cq.note}</p>{:else if trOn && trNote}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions --><p
     class="mx-cqn"
     role="status"
-    onclick={() => trNote === TR_FAIL && trWin && trLoad(trWin)}>{trNote}</p>{/if}{@render flPill()}{#if cq && cq.st === "ready" && cq.sel && !pg}<button
+    onclick={() => trNote === TR_FAIL && (trTrips ? trWin && trLoad(trWin) : trFind())}>{trNote}</p>{/if}{@render flPill()}{#if cq && cq.st === "ready" && cq.sel && !pg}<button
     type="button"
     class="mx-xfab"
     onclick={() => cqFly({ name: cq.sel.name, n: cq.sel.n, id: cq.sel.id, kr: !!cq.sel.kr, yy: 0 })}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}<span>{`${cq.sel.name} 사진 ${mxNum(cq.sel.n)}장`}</span></button>{:else if !pg && count > 0 && !(cq && cq.st !== "ready")}<button
     type="button"
     class="mx-xfab"
     onclick={() => (pgOpen = true)}>{@render ico("M4 5h16v14H4zM4 15l4.5-4.5 4 4L15 12l5 5M15.5 8.5h.01", 22)}{#if fl && !loc}<span class="mx-fbt"><span>{flKind + " "}</span><b>{flName}</b><span>의 사진 {mxNum(count)}장</span></span>{:else}<span>{`${loc ? (loc.stay ? "머문 곳의 사진" : "이곳의 사진") : "지도 범위의 사진"} ${mxNum(count)}장`}</span>{/if}</button>{/if}{/snippet}
-{#snippet mxPill()}{#if tmOn && desk}<MxTime {tz} pill={true} loadTc={tcLoad} onWin={setTimeWin} onClose={timeToggle} />{:else if trOn && desk}<MxTime {tz} pill={true} loadTc={tcLoad} onWin={(w, final) => final && w && trLoad(w)} onClose={() => setView("base")} />{#if trNote}<p class="mx-cqn" role="status">{trNote}</p>{/if}{/if}{/snippet}
+{#snippet mxPill()}{#if tmOn && desk}<MxTime {tz} pill={true} loadTc={tcLoad} onWin={setTimeWin} onClose={timeToggle} />{:else if trOn && desk}{#if trNote}<p class="mx-cqn" role="status">{trNote}</p>{/if}{/if}{/snippet}
 <div
   {@attach attachRef(rootR)}
   class={"mx-root" +
@@ -1129,7 +1195,7 @@ $effect(() => pillSet(mxPill));
         (fp || pg ? " mx-fpon" : "")}
   style={styleStr({ "--mx-top": top + "px", "--mx-split": split * 100 + "%" })}><div
     {@attach attachRef(mapR)}
-    class="mx-map"><MxMapCanvas onReady={ready} />{#if !desk}{@render mob()}{:else}{@render flPill()}{/if}<div
+    class="mx-map"><MxMapCanvas onReady={ready} />{#if !desk}{@render mob()}{:else}{@render flPill()}{#if trOn && trTrips && trTrips.length}<MxTrip trips={trTrips} names={trNames} sel={trSel} day={trDay} onTrip={trPick} onDay={trPickDay} />{/if}{/if}<div
       class="mx-tools"><div
         class="mx-tools-r">{#if desk}<div
           class="mx-zoom"><button

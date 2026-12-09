@@ -2880,3 +2880,22 @@ body .lp-pill .lp-pb span{font-size:12px;font-weight:500}
 /* 0.88.11: 폴더 정보는 앱 FolderFacts 처럼 가운데 확인창 */
 .fx-sheet.fx-dlgc{width:auto;min-width:0;left:24px;right:24px;top:50%;bottom:auto;max-width:560px;max-height:calc(100% - 48px);margin:0 auto;padding:24px;border-radius:16px;transform:translateY(-50%);box-shadow:0 8px 28px rgba(0,0,0,.28)}
 .fx-dlgc .fx-dl{color:var(--dl-s)}
+
+/* 0.88.12 (앱 0.21.23 TripPlan.kt TripPicker): 여행 경로의 아래 고르기. 카드 너비 176·모서리 10, 칩 모서리 8, 고른 것은 secondaryContainer + 1px 파랑 테두리 */
+.mx-trp{--tp-bg:#e4e3ee;--tp-on:#e3e2f7;--tp-t:#1b1b23;--tp-s:#5e5c78;--tp-sel-s:#1e1d45;--tp-b:#5b6cff;position:absolute;z-index:5;left:12px;right:72px;bottom:calc(148px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;min-width:0}
+.mx-desk .mx-trp{bottom:20px;right:auto;width:min(520px,calc(100% - 96px))}
+.mx-trp-row{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.mx-trp-row::-webkit-scrollbar{display:none}
+.mx-trp-days{gap:6px}
+.mx-trp-card,.mx-trp-chip{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:2px;box-sizing:border-box;border:1px solid transparent;background:var(--tp-bg);color:var(--tp-t);box-shadow:0 2px 4px rgba(0,0,0,.22);cursor:pointer;text-align:left;font:inherit}
+.mx-trp-card{width:176px;padding:10px 12px;border-radius:10px}
+.mx-trp-chip{padding:6px 12px;border-radius:8px}
+.mx-trp-card.on,.mx-trp-chip.on{background:var(--tp-on);border-color:var(--tp-b)}
+.mx-trp-card b{max-width:100%;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx-trp-card span{font-size:12px;color:var(--tp-s);white-space:nowrap}
+.mx-trp-chip{align-items:flex-start}
+.mx-trp-chip b{font-size:13px;font-weight:500}
+.mx-trp-chip span{font-size:11px;color:var(--tp-s)}
+.mx-trp-chip.on span,.mx-trp-card.on span{color:var(--tp-sel-s)}
+:root[data-theme="dark"] .mx-trp{--tp-bg:#24233a;--tp-on:#2a2950;--tp-t:#ecebf5;--tp-s:#a3a1bc;--tp-sel-s:#dde1ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mx-trp{--tp-bg:#24233a;--tp-on:#2a2950;--tp-t:#ecebf5;--tp-s:#a3a1bc;--tp-sel-s:#dde1ff}}

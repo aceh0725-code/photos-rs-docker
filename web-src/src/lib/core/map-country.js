@@ -158,6 +158,29 @@ export function mxCqNear(arr, x, y, maxd) {
   return best;
 }
 
+// 0.88.12 (앱 0.21.23 Geo.place 와 같게): 한 점이 어느 나라인지 (mxCqCount 와 같은 판정, 셈은 건드리지 않는다). G2.c 의 번호, 없으면 -1
+export function mxCqHit(G2, y, x) {
+  if (!G2.ix) {
+    G2.ix = new Map();
+    G2.c.forEach((r, k) => G2.ix.set(r.f.properties.id, k));
+  }
+  const pi = mxCqPlaceIso(y, x),
+    pk = pi && G2.ix.has(pi) ? G2.ix.get(pi) : -1;
+  let pg = -1;
+  for (let k = 0; k < G2.c.length; k++)
+    if (mxCqIn(G2.c[k], x, y)) {
+      pg = k;
+      break;
+    }
+  let hit = pg;
+  if (pk >= 0 && (pg < 0 || pg === pk || mxCqNear([G2.c[pk]], x, y, 0.3))) hit = pk;
+  if (hit < 0) {
+    const r = mxCqNear(G2.c, x, y, 0.3);
+    if (r) hit = G2.c.indexOf(r);
+  }
+  return hit;
+}
+
 export function mxCqCount(G2, cells, done) {
   for (const r of G2.c) {
     r.n = 0;
