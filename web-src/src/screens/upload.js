@@ -24,7 +24,7 @@ export function install() {
     function dur(s) { if (!isFinite(s) || s < 0) return ""; s = Math.round(s); if (s < 60) return s + "초"; if (s < 3600) return Math.floor(s / 60) + "분 " + (s % 60) + "초"; return Math.floor(s / 3600) + "시간 " + Math.floor(s % 3600 / 60) + "분"; }
     var ERR = { 0: "네트워크가 끊겼어요", 401: "다시 로그인해 주세요", 403: "NAS에서 쓸 권한이 없어요", 404: "올리기가 꺼져 있거나 올릴 수 없는 폴더예요", 409: "같은 이름이 너무 많아요", 411: "파일 크기를 알 수 없어요", 415: "지원하지 않는 형식이에요", 422: "빈 파일이에요", 429: "서버가 바빠요", 502: "NAS에 연결하지 못했어요", 503: "NAS에 연결하지 못했어요", 507: "용량 한도를 넘어요" };
     var jobs = [], seq = 0, running = 0, MAXC = 2, listeners = [];
-    function emit() { listeners.forEach(function (f) { try { f(); } catch (e) {} }); chip(); }
+    function emit() { listeners.forEach(function (f) { try { f(); } catch (e) {} }); ring(); }
     function live() { return jobs.filter(function (j) { return j.state === "wait" || j.state === "run"; }); }
 
     /* ---- 전송 ---- */
@@ -243,7 +243,6 @@ export function install() {
         function done() { busy = false; go.disabled = false; go.textContent = label; }
         function enqueue(list, live) {
           done(); remember(d); add(list, d, live, rejected); picked = []; rejected = []; S.close();
-          if (list.length) { var n = list.length; setTimeout(function () { toast(n + "개를 올리는 중이에요. 프로필 › 업로드에서 볼 수 있어요"); }, 250); }
         }
         function askLive(list) {
           if (!list.length) { enqueue(list, false); return; }
@@ -251,10 +250,7 @@ export function install() {
             var n = mo.filter(Boolean).length;
             if (!n) { enqueue(list, false); return; }
             done();
-            T.choose("모션 포토 " + n + "장이 있어요", "아이폰 라이브 포토 형식으로 변환해서 올릴까요? 아이폰 유저가 라이브 포토로 다운받을 수 있게 돼요.", [
-              ["변환하기", true, function () { enqueue(list, true); }],
-              ["변환하지 않기", false, function () { enqueue(list, false); }],
-            ]);
+            T.choose("모션 포토 " + n + "장이 있어요", "아이폰 라이브 포토 형식으로 변환해서 올릴까요? 아이폰 유저가 라이브 포토로 다운받을 수 있게 돼요.", [["변환하기", function () { enqueue(list, true); }]], ["변환하지 않기", function () { enqueue(list, false); }]);
           });
         }
         limit(all, 4, function (f) { return existsAt(f, d); }).then(function (has) {
@@ -262,12 +258,11 @@ export function install() {
           if (!dup.length) { askLive(all); return; }
           done();
           T.choose("이미 있는 사진 " + dup.length + "장", "올리려는 " + all.length + "장 중 " + dup.length + "장은 올릴 위치에 같은 이름과 크기의 파일이 있어요. 그래도 올리면 이름 뒤에 (1) 을 붙여 따로 저장해요.", [
-            [dup.length === all.length ? "모두 건너뛰기" : "이미 있는 것은 건너뛰기", true, function () {
+            [dup.length === all.length ? "모두 건너뛰기" : "이미 있는 것은 건너뛰기", function () {
               toast("이미 있는 " + dup.length + "장은 건너뛰었어요"); busy = true; go.disabled = true;
               askLive(all.filter(function (f, i) { return !has[i]; }));
             }],
-            ["그래도 모두 올리기", false, function () { busy = true; go.disabled = true; askLive(all); }],
-            ["취소", false, function () {}],
+            ["그래도 모두 올리기", function () { busy = true; go.disabled = true; askLive(all); }],
           ]);
         });
       };
@@ -477,15 +472,52 @@ export function install() {
       draw();
     };
 
-    /* ---- 떠 있는 진행 표시 (올리는 중에만) ---- */
-    var chipEl = null;
-    function chip() {
-      var L = live();
-      if (!L.length) { if (chipEl) { chipEl.remove(); chipEl = null; } return; }
-      if (!chipEl) { chipEl = el("button", "up-chip"); chipEl.type = "button"; chipEl.onclick = function () { T.uploadQueue(); }; D.body.appendChild(chipEl); }
-      var tot = 0, got = 0; jobs.forEach(function (j) { if (j.state === "cancel" || j.state === "skip") return; tot += j.file.size; got += j.state === "done" ? j.file.size : Math.min(j.loaded, j.file.size); });
-      var pct = tot ? Math.round(got * 100 / tot) : 0;
-      chipEl.textContent = "⬆ 업로드 중 " + L.length + "개 · " + pct + "%"; chipEl.style.setProperty("--p", pct + "%");
+    /* ---- 올리는 동안 머리의 만들기(+) 단추 둘레 진행 링 (0.88.11, 앱 UploadBadge 와 같게) ----
+       전체 진행(바이트)만큼 차고, 다 올리면 가득 찬 링에 체크가 300ms 팝으로 나왔다가 800ms 뒤 + 로 돌아온다 (실패가 남으면 체크 없음).
+       단추를 누르면 늘 만들기 시트가 열리고, 올리는 중이면 그 "업로드" 줄에 남은 개수가 붙는다. 끝나면 결과를 스낵바로 알린다 */
+    T.upLive = function () { return live().length; };
+    var ringSeen = {}, ringBusy = false, ringDone = 0;
+    function ringBtn() { return D.querySelector(".gx-upb"); }
+    function ringSvg(b) {
+      var g = b.querySelector(".up-ring");
+      if (!g) {
+        g = D.createElementNS("http://www.w3.org/2000/svg", "svg"); g.setAttribute("class", "up-ring"); g.setAttribute("viewBox", "0 0 30 30"); g.setAttribute("aria-hidden", "true");
+        g.innerHTML = '<circle class="up-ring-t" cx="15" cy="15" r="13.75"/><circle class="up-ring-p" cx="15" cy="15" r="13.75" pathLength="100"/><path class="up-ring-c" d="M9.5 15.2l3.6 3.6 7.4-7.6"/>';
+        b.appendChild(g);
+      }
+      return g;
+    }
+    function ringEnd() {
+      var ok = 0, failed = 0;
+      Object.keys(ringSeen).forEach(function (k) { var j = jobs.find(function (q) { return q.id === +k; }); if (!j) return; if (j.state === "done") ok++; else if (j.state === "fail") failed++; });
+      ringSeen = {};
+      if (failed && ok) notice((ok + failed) + "장 중 " + ok + "장을 올렸어요 · 실패 " + failed + "장은 올리기 화면에서 다시 시도할 수 있어요", true);
+      else if (failed) notice(failed + "장을 올리지 못했어요 · 올리기 화면에서 다시 시도할 수 있어요", true);
+      else if (ok) notice(ok + "장을 올렸어요");
+      return !jobs.some(function (j) { return j.state === "fail"; });
+    }
+    function ring() {
+      var L = live(), b = ringBtn();
+      if (L.length) {
+        ringBusy = true; clearTimeout(ringDone); ringDone = 0;
+        L.forEach(function (j) { ringSeen[j.id] = 1; });
+        if (!b) return;
+        var tot = 0, got = 0; jobs.forEach(function (j) { if (j.state === "cancel" || j.state === "skip") return; tot += j.file.size; got += j.state === "done" ? j.file.size : Math.min(j.loaded, j.file.size); });
+        var g = ringSvg(b); b.classList.add("up-ring-on"); b.classList.remove("up-ring-done");
+        g.querySelector(".up-ring-p").style.strokeDasharray = (tot ? got * 100 / tot : 0) + " 100";
+        return;
+      }
+      if (ringBusy) {
+        ringBusy = false;
+        var clean = ringEnd();
+        if (b && clean) {
+          ringSvg(b).querySelector(".up-ring-p").style.strokeDasharray = "100 0";
+          b.classList.add("up-ring-on", "up-ring-done");
+          ringDone = setTimeout(function () { ringDone = 0; var x = ringBtn(); if (x) x.classList.remove("up-ring-on", "up-ring-done"); }, 1100);
+          return;
+        }
+      }
+      if (b && !ringDone) b.classList.remove("up-ring-on", "up-ring-done");
     }
 
     /* ---- 프로필 메뉴의 '업로드' ---- */
@@ -502,6 +534,6 @@ export function install() {
         m.appendChild(b);
       });
     }
-    new MutationObserver(menuEntry).observe(D.documentElement, { childList: true, subtree: true }); menuEntry();
+    new MutationObserver(function () { menuEntry(); if (ringBusy) ring(); }).observe(D.documentElement, { childList: true, subtree: true }); menuEntry();
   }
 }

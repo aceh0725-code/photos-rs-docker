@@ -1,9 +1,9 @@
 <script>
-  // 설정 맨 위 프로필 줄: 사진(연필로 바꾸기) · 이름 · 오른쪽 끝 로그아웃 글자(누르면 가운데에 취소/확인)
+  // 설정 맨 위 프로필 줄: 사진(연필로 바꾸기) · 이름 · 오른쪽 끝 로그아웃 글자(누르면 앱과 같은 확인창)
   import AvImg from "../ui/AvImg.svelte";
   import { av, avatarSet, avatarDel } from "../lib/avatar.svelte.js";
+  import { sh } from "../lib/core/shared.js";
   let { session, onLogout, onMsg = () => {} } = $props();
-  let ask = $state(false);
   let busy = $state(false);
   let file;
   const initial = $derived((session.account || "?").slice(0, 1).toUpperCase());
@@ -42,20 +42,7 @@
     <div class="gs-name">{session.account}</div>
     <div class="gs-mail">NAS 계정{#if av.has}<button type="button" class="gs-avdel" disabled={busy} onclick={del}>사진 지우기</button>{/if}</div>
   </div>
-  <button type="button" class="gs-out" aria-label="로그아웃" title="로그아웃" onclick={() => (ask = true)}>
+  <button type="button" class="gs-out" aria-label="로그아웃" title="로그아웃" onclick={() => sh.GxFt && sh.GxFt.sure("로그아웃", "로그아웃할까요?", "로그아웃", () => onLogout && onLogout())}>
     로그아웃
   </button>
 </div>
-
-{#if ask}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="gs-dlgback" onclick={() => (ask = false)}>
-    <div class="gs-dlg" role="alertdialog" aria-label="로그아웃" onclick={(e) => e.stopPropagation()}>
-      <p>로그아웃할까요?</p>
-      <div class="gs-dlgb">
-        <button type="button" onclick={() => (ask = false)}>취소</button>
-        <button type="button" class="gs-dlgok" onclick={() => ((ask = false), onLogout && onLogout())}>확인</button>
-      </div>
-    </div>
-  </div>
-{/if}

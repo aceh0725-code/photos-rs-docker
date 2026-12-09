@@ -53,8 +53,6 @@ let busy = $state.raw(false);
 const setBusy = (v) => { busy = typeof v === "function" ? v(busy) : v; };
 let log = $state.raw(null);
 const setLog = (v) => { log = typeof v === "function" ? v(log) : v; };
-let name = $state.raw("");
-const setName = (v) => { name = typeof v === "function" ? v(name) : v; };
 const itemsR = { current: [] };
 const sentR = { current: null };
 const bodyR = { current: null };
@@ -364,8 +362,8 @@ const C_jp = jp;
     type="button"
     role="menuitem"
     onclick={() => {
-                setName(d.name);
-                setSheet("rename");
+                setSheet(null);
+                sh.GxFt.ask("앨범 이름", d.name, (v) => run(axApi(`/api/albums/${id}`, "PATCH", { name: v }), "이름을 바꿨어요", loadMeta), "저장");
               }}>이름 바꾸기</button><button
     type="button"
     role="menuitem"
@@ -407,46 +405,28 @@ const C_jp = jp;
     role="menuitem"
     onclick={() => {
                 setSheet(null);
-                if (confirm(`'${d.name}' 앨범에서 나가요.`))
+                sh.GxFt.sure("앨범에서 나가기", `'${d.name}' 앨범에서 나가요.`, "나가기", () =>
                   run(
                     axApi(`/api/albums/${id}/members/me`, "DELETE"),
                     "앨범에서 나왔어요",
                     onBack,
-                  );
+                  ));
               }}>앨범에서 나가기</button>{/if}{#if d &&
           d.role === "owner"}<button
     type="button"
     role="menuitem"
     onclick={() => {
                 setSheet(null);
-                if (confirm(`'${d.name}' 앨범을 삭제해요. 사진 파일은 지우지 않아요.`))
+                sh.GxFt.sure("앨범 삭제", `'${d.name}' 앨범을 삭제해요. 사진 파일은 지우지 않아요.`, "삭제", () =>
                   run(
                     axApi(`/api/albums/${id}`, "DELETE"),
                     "앨범을 삭제했어요",
                     onBack,
-                  );
+                  ));
               }}>앨범 삭제</button>{/if}</div>{:else if sheet === "addph"}<AxAddPhotos aid={id} name={d ? d.name : ""} have={new Set(itemsR.current.map((x) => x.id))} {toast} onClose={() => setSheet(null)} onUndo={() => refresh()} onDone={() => {
         setSheet(null);
         refresh();
-      }} />{:else if sheet === "rename"}<AxSheet title="이름 바꾸기" form={true} onClose={() => setSheet(null)}  ><input
-  class="ax-in"
-  value={name}
-  maxlength="80"
-  oninput={(e) => setName(e.target.value)}
-  aria-label="앨범 이름" /><div
-  class="ax-btns"><button
-    type="button"
-    class="ax-btn ax-pri"
-    disabled={noFalse(busy || !name.trim())}
-    onclick={() =>
-              run(
-                axApi(`/api/albums/${id}`, "PATCH", { name: name.trim() }),
-                "이름을 바꿨어요",
-                () => {
-                  setSheet(null);
-                  loadMeta();
-                },
-              )}>저장</button></div></AxSheet>{:else if sheet === "members" && d}<AxMembers {id} {d} {toast} onClose={() => setSheet(null)} reload={loadMeta} />{:else if sheet === "scopes" && d}<AxScopes {id} {d} {toast} onClose={() => setSheet(null)} reload={(all) => (all ? refresh() : loadMeta())} />{:else if sheet === "audit" && log}<AxSheet title="활동 기록" grab={true} onClose={() => setSheet(null)}  >{#if log.length}{#each log as l (l.id)}<div
+      }} />{:else if sheet === "members" && d}<AxMembers {id} {d} {toast} onClose={() => setSheet(null)} reload={loadMeta} />{:else if sheet === "scopes" && d}<AxScopes {id} {d} {toast} onClose={() => setSheet(null)} reload={(all) => (all ? refresh() : loadMeta())} />{:else if sheet === "audit" && log}<AxSheet title="활동 기록" grab={true} onClose={() => setSheet(null)}  >{#if log.length}{#each log as l (l.id)}<div
   class="ax-lg"><span>{`${l.actor || "-"} · ${l.text || l.action}`}</span><small>{String(l.at || "").slice(0, 10)}</small></div>{/each}{:else}<p
     class="ax-note">기록이 없어요</p>{/if}</AxSheet>{/if}{/snippet}
 {#snippet alTools()}{#if canEdit}<button

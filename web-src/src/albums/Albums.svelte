@@ -15,10 +15,6 @@ let data = $state.raw(axMem.list);
 const setData = (v) => { data = typeof v === "function" ? v(data) : v; };
 let err = $state.raw(null);
 const setErr = (v) => { err = typeof v === "function" ? v(err) : v; };
-let mk = $state.raw(null);
-const setMk = (v) => { mk = typeof v === "function" ? v(mk) : v; };
-let busy = $state.raw(false);
-const setBusy = (v) => { busy = typeof v === "function" ? v(busy) : v; };
 const axClR = { current: 0 };
 const axRect = { current: null };
 const axClose = () => {
@@ -98,17 +94,15 @@ watch(() => [], () => () => {
         (a) => a.cover && gxAlbOf.delete(a.cover.id),
       );
     });
-const create = () => {
-    setBusy(true);
-    axApi("/api/albums", "POST", { name: mk.trim() })
-      .then((r) => {
-        setMk(null);
-        toast("앨범을 만들었어요");
-        setSel(r.id);
-      })
-      .catch((e) => toast(axErr(e)))
-      .finally(() => setBusy(false));
-  };
+// 0.88.11: 새 앨범 이름은 앱 NameDialog 와 같은 가운데 확인창으로 받는다
+const newAlbum = () =>
+    sh.GxFt.ask("새 앨범", "", (nm) =>
+      axApi("/api/albums", "POST", { name: nm })
+        .then((r) => {
+          toast("앨범을 만들었어요");
+          setSel(r.id);
+        })
+        .catch((e) => toast(axErr(e))), "만들기");
 const answer = (i, a) =>
     axApi(`/api/albums/invitations/${i.id}/${a}`, "POST")
       .then((r) => {
@@ -122,8 +116,6 @@ const answer = (i, a) =>
       .catch((e) => toast(axErr(e)));
 let am = $state.raw(null);
 const setAm = (v) => { am = typeof v === "function" ? v(am) : v; };
-let rn = $state.raw(null);
-const setRn = (v) => { rn = typeof v === "function" ? v(rn) : v; };
 let bz = $state.raw(false);
 const setBz = (v) => { bz = typeof v === "function" ? v(bz) : v; };
 watch(() => [], () => {
@@ -145,7 +137,6 @@ const doIt = (p, okMsg) => {
     p.then(() => {
       toast(okMsg);
       setAm(null);
-      setRn(null);
       load();
     })
       .catch((e) => toast(axErr(e)))
@@ -158,7 +149,7 @@ $effect.pre(() => {
 </script>
 
 
-<AxList {top} open={sel != null} {data} {err} {retry} setSel={axOpen} {answer} {mk} {setMk} {busy} {create} />{#if sel != null}{#key sel}<AxAlbum id={sel} {tz} {toast} {top} onBack={axClose}  ></AxAlbum>{/key}{/if}{#if am}<AxSheet title={am.name} onClose={() => setAm(null)}  ><button
+<AxList {top} open={sel != null} {data} {err} {retry} setSel={axOpen} {answer} setMk={newAlbum} />{#if sel != null}{#key sel}<AxAlbum id={sel} {tz} {toast} {top} onBack={axClose}  ></AxAlbum>{/key}{/if}{#if am}<AxSheet title={am.name} grab={true} onClose={() => setAm(null)}  ><button
   type="button"
   class="ax-row"
   onclick={() => {
@@ -170,62 +161,30 @@ $effect.pre(() => {
   type="button"
   class="ax-row"
   onclick={() => {
-                setRn({ id: am.id, name: am.name });
+                const a = am;
                 setAm(null);
+                sh.GxFt.ask("앨범 이름", a.name, (v) => doIt(axApi(`/api/albums/${a.id}`, "PATCH", { name: v }), "이름을 바꿨어요"), "저장");
               }}><span
     class="ax-grow">이름 바꾸기</span></button>{/if}{#if am.role === "owner"}<button
   type="button"
   class="ax-row ax-danger"
   disabled={noFalse(bz)}
   onclick={() => {
-                if (
-                  confirm(
-                    "앨범을 삭제할까요? 사진과 동영상 파일은 지워지지 않아요.",
-                  )
-                )
+                sh.GxFt.sure("앨범 삭제", "앨범을 삭제할까요? 사진과 동영상 파일은 지워지지 않아요.", "삭제", () =>
                   doIt(
                     axApi(`/api/albums/${am.id}`, "DELETE"),
                     "앨범을 삭제했어요",
-                  );
+                  ));
               }}><span
     class="ax-grow">앨범 삭제 (파일은 그대로)</span></button>{/if}{#if am.role !== "owner"}<button
   type="button"
   class="ax-row ax-danger"
   disabled={noFalse(bz)}
   onclick={() => {
-                if (
-                  confirm(
-                    "이 앨범에서 나갈까요? 더는 볼 수 없어요.",
-                  )
-                )
+                sh.GxFt.sure("앨범에서 나가기", "이 앨범에서 나갈까요? 더는 볼 수 없어요.", "나가기", () =>
                   doIt(
                     axApi(`/api/albums/${am.id}/members/me`, "DELETE"),
                     "앨범에서 나왔어요",
-                  );
+                  ));
               }}><span
-    class="ax-grow">앨범에서 나가기</span></button>{/if}</AxSheet>{/if}{#if rn}<AxSheet title="이름 바꾸기" form={true} onClose={() => setRn(null)}  ><input
-  class="ax-in"
-  autofocus={true}
-  value={rn.name}
-  maxlength="80"
-  oninput={(e) => setRn({ ...rn, name: e.target.value })}
-  onkeydown={(e) =>
-            e.key === "Enter" &&
-            rn.name.trim() &&
-            !bz &&
-            doIt(
-              axApi(`/api/albums/${rn.id}`, "PATCH", { name: rn.name.trim() }),
-              "이름을 바꿨어요",
-            )}
-  aria-label="앨범 이름" /><div
-  class="ax-btns"><button
-    type="button"
-    class="ax-btn ax-pri"
-    disabled={noFalse(bz || !rn.name.trim())}
-    onclick={() =>
-                doIt(
-                  axApi(`/api/albums/${rn.id}`, "PATCH", {
-                    name: rn.name.trim(),
-                  }),
-                  "이름을 바꿨어요",
-                )}>저장</button></div></AxSheet>{/if}
+    class="ax-grow">앨범에서 나가기</span></button>{/if}</AxSheet>{/if}

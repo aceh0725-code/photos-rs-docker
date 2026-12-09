@@ -636,14 +636,10 @@ closeOnBack(() => srch, () => { srch = false; setQ(""); });
 
 
 {#snippet sheetEl()}{#if sheet === "sort"}<div
-  class="fx-sheet"
+  class="fx-sheet fx-grab"
   role="dialog"
   aria-label="보기 · 정렬"><div
-    class="fx-sh-h"><b>보기 · 정렬</b><button
-      type="button"
-      class="fx-ib"
-      aria-label="닫기"
-      onclick={() => setSheet(null)}>{@render ico("x", 20)}</button></div><p
+    class="fx-sh-h"><b>보기 · 정렬</b></div><p
     class="fx-lab">종류</p><div
     class="fx-seg"
     style="--n:4">{@render chip(prefs.kind === "all", "전체", () =>
@@ -676,14 +672,9 @@ closeOnBack(() => srch, () => { srch = false; setQ(""); });
                 child_folders: 0,
               }),
             }}<div
-  class="fx-sheet"
+  class="fx-sheet ft-dlg fx-dlgc"
   role="dialog"
-  aria-label="폴더 정보"><div
-    class="fx-sh-h"><b>{f.name}</b><button
-      type="button"
-      class="fx-ib"
-      aria-label="닫기"
-      onclick={() => setSheet(null)}>{@render ico("x", 20)}</button></div><dl
+  aria-label="폴더 정보"><b class="ft-dt">{f.name}</b><dl
     class="fx-dl"><dt>위치</dt><dd>{text((d.crumbs || []).map((c) => c.name).join(" \u203A ") ||
                     f.name)}</dd><dt>이 폴더 바로 아래</dt><dd>{`${fxCount(f.direct)} \xB7 ${fxBytes(f.direct.size)}`}</dd><dt>하위 폴더 포함</dt><dd>{`${fxCount(f.total)} \xB7 ${fxBytes(f.total.size)}`}</dd><dt>바로 아래 폴더</dt><dd>{f.child_folders + "개"}</dd><dt>폴더 수정 시각</dt><dd>{#if f.modified_at}{fxDate(f.modified_at, tz)}{:else}알 수 없음{/if}</dd><dt>색인 상태</dt><dd>{#if f.scan === "dirty"}변경을 반영하는 중{:else}최신{/if}</dd><dt>통계 갱신</dt><dd>{#if d.statsAt}{new Intl.DateTimeFormat("ko-KR", {
                         timeZone: tz,
@@ -692,7 +683,7 @@ closeOnBack(() => srch, () => { srch = false; setQ(""); });
                         month: "numeric",
                         day: "numeric",
                       }).format(new Date(d.statsAt))}{:else}알 수 없음{/if}</dd></dl><p
-    class="fx-sub fx-quiet">폴더 수정 시각은 폴더 자체가 바뀐 시각이고, 사진의 촬영 시각과는 달라요. 통계는 볼 수 있는 폴더의 사진·동영상만 세고 잠시 저장해 둔 값이에요.</p></div>{/if}{/snippet}
+    class="fx-sub fx-quiet">폴더 수정 시각은 폴더 자체가 바뀐 시각이고, 사진의 촬영 시각과는 달라요. 통계는 볼 수 있는 폴더의 사진·동영상만 세고 잠시 저장해 둔 값이에요.</p><div class="ft-da"><button type="button" class="ft-tb" onclick={() => setSheet(null)}>닫기</button></div></div>{/if}{/snippet}
 
 {#snippet fxTools()}{#if cur != null && !srch}<button
           type="button"

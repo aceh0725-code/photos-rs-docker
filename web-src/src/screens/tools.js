@@ -5,7 +5,7 @@ import { csrfToken } from "../lib/core/net.js";
 import { FX_ICON, fxPlace } from "../lib/core/folders.js";
 import { gxMo } from "../lib/core/registry.js";
 import { gxFavS, gxFavN } from "../lib/core/backstack.js";
-import { snack, notice } from "../lib/snack.js";
+import { snack, notice, hold, unhold } from "../lib/snack.js";
 /* GxFt: 태그 · 공유 · 편집 · 더보기 · 올리기 (0.40.7). 번들과는 csrfToken(가져오기), sh.gxBack 으로만 닿는다. 원본은 읽기만 한다. */
 export function install() {
   var W = window, D = document;
@@ -44,27 +44,49 @@ export function install() {
     requestAnimationFrame(function () { back.classList.add("on"); });
     return { box: box, body: body, head: t, close: close, set onClose(f) { onClose = f; } };
   }
+  /* 0.88.11 (앱 AlertDialog 와 같게): 화면 가운데 카드. 제목 · 본문 · 오른쪽 아래 글자 단추 [취소] [확인]. ✕ 는 없고 바깥·뒤로가기는 취소 */
+  function dialog(title) {
+    var back = el("div", "ft-back ft-dback"), box = el("div", "ft-dlg"), body = el("div", "ft-db"), acts = el("div", "ft-da");
+    box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", title);
+    box.appendChild(el("b", "ft-dt", title)); box.appendChild(body); box.appendChild(acts); back.appendChild(box); D.body.appendChild(back);
+    var drop = null, closed = false;
+    function close() {
+      if (closed) return; closed = true;
+      if (drop) { var d = drop; drop = null; try { d(); } catch (e) {} }
+      back.classList.remove("on"); setTimeout(function () { back.remove(); }, 180);
+    }
+    function cancel() { if (W.history && drop) W.history.back(); else close(); }
+    if (sh.gxBack) drop = sh.gxBack(close);
+    back.addEventListener("click", function (e) { if (e.target === back) cancel(); });
+    requestAnimationFrame(function () { back.classList.add("on"); });
+    /* 단추: f 가 없으면 취소 */
+    function btn(label, f) { var b = el("button", "ft-tb", label); b.type = "button"; b.onclick = function () { if (!f) { cancel(); return; } close(); f(); }; return b; }
+    return { body: body, acts: acts, close: close, btn: btn };
+  }
   function ask(title, value, ok, label) {
-    var L = layer(title, "ft-small"), inp = el("input", "ft-in"); inp.type = "text"; inp.value = value || ""; inp.maxLength = 100;
+    var L = dialog(title), inp = el("input", "ft-in ft-din"); inp.type = "text"; inp.value = value || ""; inp.maxLength = 100;
     /* 0.82.1: 폴더·태그 이름 칸이 비밀번호(로그인) 칸처럼 뜨지 않게 (자동 완성·비밀번호 관리 앱 제안 끔) */
     inp.name = "gx-item-name"; inp.autocomplete = "off"; inp.spellcheck = false; inp.enterKeyHint = "done";
     ["autocapitalize:off", "autocorrect:off", "data-form-type:other", "data-lpignore:true", "data-1p-ignore:true", "data-bwignore:true"].forEach(function (a) { var k = a.split(":"); inp.setAttribute(k[0], k[1]); });
-    var b = el("button", "ft-btn ft-pri", label || "확인"); b.type = "button";
-    function go() { var v = inp.value.trim(); if (!v) return; L.close(); ok(v); }
-    b.onclick = go; inp.onkeydown = function (e) { if (e.key === "Enter") go(); };
-    L.body.appendChild(inp); L.body.appendChild(b); setTimeout(function () { inp.focus(); inp.select(); }, 200);
+    var b = L.btn(label || "확인", function () { ok(inp.value.trim()); });
+    function sync() { b.disabled = !inp.value.trim(); }
+    inp.oninput = sync; sync();
+    inp.onkeydown = function (e) { if (e.key === "Enter" && !b.disabled) b.click(); };
+    L.body.appendChild(inp); L.acts.appendChild(L.btn("취소")); L.acts.appendChild(b); setTimeout(function () { inp.focus(); inp.select(); }, 200);
   }
   function sure(title, msg, label, ok) {
-    var L = layer(title, "ft-small"); L.body.appendChild(el("p", "ft-note", msg));
-    var b = el("button", "ft-btn ft-danger", label); b.type = "button";
-    b.onclick = function () { L.close(); ok(); }; L.body.appendChild(b);
+    var L = dialog(title); L.body.appendChild(el("p", "ft-dp", msg));
+    L.acts.appendChild(L.btn("취소")); L.acts.appendChild(L.btn(label, ok));
   }
-  /* 0.88.9 (앱 AlertDialog 와 같게): 글 한 줄과 단추 여럿. 단추는 [이름, 강조, 할 일]. ✕·바깥 누르기는 아무것도 하지 않는다 */
-  function choose(title, msg, btns) {
-    var L = layer(title, "ft-small"); L.body.appendChild(el("p", "ft-note", msg));
-    var row = el("div", "ft-choose");
-    btns.forEach(function (x) { var b = el("button", "ft-btn" + (x[1] ? " ft-pri" : ""), x[0]); b.type = "button"; b.onclick = function () { L.close(); x[2](); }; row.appendChild(b); });
-    L.body.appendChild(row);
+  /* 0.88.11 (앱 DupAskDialog·LiveAskDialog 와 같게): oks = [[이름, 할 일], …], no = [이름, 할 일] (없으면 "취소").
+     확인 단추가 하나면 한 줄에 [no] [ok], 여럿이면 오른쪽에 세로로 쌓고 그 아래에 [no]. 바깥·뒤로가기는 아무것도 하지 않는다 */
+  function choose(title, msg, oks, no) {
+    var L = dialog(title); L.body.appendChild(el("p", "ft-dp", msg));
+    var nb = L.btn(no ? no[0] : "취소", no && no[1]);
+    if (oks.length === 1) { L.acts.appendChild(nb); L.acts.appendChild(L.btn(oks[0][0], oks[0][1])); return; }
+    L.acts.classList.add("ft-dcol");
+    oks.forEach(function (x) { L.acts.appendChild(L.btn(x[0], x[1])); });
+    L.acts.appendChild(nb);
   }
   function fname(id, ext) { return "photo-" + id.slice(0, 8) + (ext || ""); }
 
@@ -73,7 +95,7 @@ export function install() {
   sh.gxTg = {};
   function tagsOf(id) { return api("/api/tags/asset/" + id).then(function (r) { sh.gxTg[id] = r.tags.slice(); return r.tags; }); }
   T.tags = function (item, cur, done) {
-    var id = item.id, L = layer("태그"), list = (cur || []).slice(), all = [];
+    var id = item.id, L = layer("태그", "ft-menu"), list = (cur || []).slice(), all = [];
     var chips = el("div", "ft-chips"), inp = el("input", "ft-in"), sug = el("div", "ft-chips ft-sug"), st = el("p", "ft-note");
     inp.type = "text"; inp.placeholder = "태그 이름을 입력하고 Enter"; inp.maxLength = 100;
     L.body.appendChild(chips); L.body.appendChild(inp); L.body.appendChild(sug); L.body.appendChild(st);
@@ -218,31 +240,13 @@ export function install() {
       return wait(450).then(function () { dlOne(base + "&part=video&dl=1"); return true; });
     }).catch(function () { return dlPlain(id); });
   }
-  /* 내려받기 진행 막대: 앱 위쪽(상태 표시줄 아래)에 뜬다. 브라우저에 한 장씩 넘기는 진행(n/전체)을 보여 준다.
-     파일 하나하나의 바이트 진행은 브라우저가 쥐고 있어서(<a download>) 웹에서는 읽을 수 없다. 그건 기기의 다운로드 알림에서 본다. */
-  var dlBar = null, dlT = 0;
-  function dlProg(n, total, msg) {
-    if (!dlBar) {
-      dlBar = el("div", "ft-dlbar"); dlBar.setAttribute("role", "progressbar");
-      dlBar.innerHTML = "<span class='ft-dlt'></span><i><b></b></i>";
-      D.body.appendChild(dlBar);
-    }
-    clearTimeout(dlT);
-    dlBar.classList.remove("end"); dlBar.classList.add("on");
-    dlBar.querySelector(".ft-dlt").textContent = msg;
-    dlBar.querySelector("b").style.width = (total ? Math.round(n / total * 100) : 100) + "%";
-    dlBar.classList.toggle("ind", !total);
-    dlBar.setAttribute("aria-valuemin", "0"); dlBar.setAttribute("aria-valuemax", String(total || 0)); dlBar.setAttribute("aria-valuenow", String(n));
-  }
-  function dlEnd(msg) {
-    if (!dlBar) return;
-    dlBar.querySelector(".ft-dlt").textContent = msg; dlBar.classList.remove("ind"); dlBar.classList.add("end"); dlBar.querySelector("b").style.width = "100%";
-    clearTimeout(dlT); dlT = setTimeout(function () { dlBar && dlBar.classList.remove("on"); }, 3200);
-  }
+  /* 0.88.11 (앱과 같게): 진행은 위쪽 막대 대신 스낵바로. 하는 동안은 "…중" 스낵바가 떠 있고(글만 바뀐다), 끝나면 결과 스낵바(오류는 5초) */
+  function dlProg(n, total, msg) { hold(msg); }
+  function dlEnd(msg, err) { notice(msg, err); }
   function dlRun(item, done, plain) {
-    dlProg(0, 0, "원본을 받는 중…");
+    dlProg(0, 0, "1장 받는 중…");
     (plain ? dlPlain : dlWithPair)(item.id).then(function (p) {
-      dlEnd(p === "live" ? "공유 창에서 '이미지 저장'을 누르면 라이브 포토로 저장돼요" : p === "conv" ? "이 기기에 맞는 모션 포토로 바꿔 받았어요" : p ? "받기 시작: 사진 + 라이브 포토 동영상(.MOV)" : "받기 시작했어요 · 진행은 기기의 다운로드 알림에서 봐요");
+      dlEnd(p === "live" ? "공유 창에서 '이미지 저장'을 누르면 라이브 포토로 저장돼요" : "받기 시작했어요 · 진행은 기기의 다운로드 알림에서 봐요");
       if (done) done();
     }, function () { dlEnd("받지 못했어요"); });
   }
@@ -260,7 +264,7 @@ export function install() {
       liveMenu(null, function (mode) {
         if (mode === "pair" || mode === "orig") dlRun(item, done, mode === "orig");
         else if (mode === "video") dlVideoOnly(item.id, done);
-        else { dlProg(0, 0, "사진을 받는 중…"); dlOne("/api/assets/" + item.id + "/original?dl=1"); setTimeout(function () { dlEnd("사진 받기 시작했어요"); if (done) done(); }, 400); }
+        else { dlProg(0, 0, "1장 받는 중…"); dlOne("/api/assets/" + item.id + "/original?dl=1"); setTimeout(function () { dlEnd("받기 시작했어요 · 진행은 기기의 다운로드 알림에서 봐요"); if (done) done(); }, 400); }
       });
     });
   };
@@ -301,8 +305,8 @@ export function install() {
     });
   }
   function dlMany(ids, done, mode) {
-    var total = ids.length, n = 0, live = 0;
-    dlProg(0, total, "원본 받는 중 0/" + total.toLocaleString("ko-KR"));
+    var total = ids.length, n = 0;
+    dlProg(0, total, total.toLocaleString("ko-KR") + "장 받는 중…");
     ids.reduce(function (p, id) {
       return p.then(function () {
         if (mode === "pair") return dlWithPair(id);
@@ -315,18 +319,18 @@ export function install() {
             saveBlob(f, nm); return false;
           }, function () { return false; });
         });
-      }).then(function (r) { if (r === true) live++; n++; dlProg(n, total, "원본 받는 중 " + n.toLocaleString("ko-KR") + "/" + total.toLocaleString("ko-KR")); return wait(450); });
+      }).then(function () { n++; dlProg(n, total, "받는 중 " + n.toLocaleString("ko-KR") + "/" + total.toLocaleString("ko-KR")); return wait(450); });
     }, Promise.resolve()).then(function () {
-      dlEnd(total.toLocaleString("ko-KR") + "장 받기 시작했어요" + (live ? " (라이브 포토 " + live + "개는 .MOV 도 함께)" : "") + " · 진행은 기기의 다운로드 알림에서 봐요");
+      dlEnd(total.toLocaleString("ko-KR") + "장 받기를 시작했어요 · 진행은 기기의 다운로드 알림에서 봐요");
       if (done) done();
-    }, function () { dlEnd("받다가 멈췄어요"); });
+    }, function () { dlEnd(total.toLocaleString("ko-KR") + "장 중 " + n.toLocaleString("ko-KR") + "장만 받았어요", true); });
   }
   T.downloadMany = function (ids, done) {
     if (!ids || !ids.length) return;
     if (ids.length === 1) { T.download({ id: ids[0] }, done); return; }
     dlProg(0, 0, "라이브 포토가 있는지 확인하는 중…");
     anyLive(ids).then(function (has) {
-      if (dlBar) dlBar.classList.remove("on");
+      unhold();
       if (!has) { dlMany(ids, done, "pair"); return; }
       liveMenu("고른 사진에 라이브 포토가 있어요. 라이브 포토만 어떻게 받을지 골라 주세요.", function (mode) { dlMany(ids, done, mode); });
     });
@@ -431,7 +435,7 @@ export function install() {
       setTimeout(function () { ask("새 폴더 이름", "", function (nm) {
         api("/api/folders/create", "POST", { parent_id: id, name: nm }).then(function () { toast("“" + nm + "” 폴더를 만들었어요"); try { W.dispatchEvent(new CustomEvent("gx:refresh")); } catch (e) {} })
           .catch(function (e) { toast(e && e.status === 409 ? "같은 이름의 폴더가 있어요" : e && e.status === 422 ? "쓸 수 없는 이름이에요" : e && e.status === 403 ? "이 폴더에는 만들 권한이 없어요" : "폴더를 만들지 못했어요"); });
-      }); }, 220);
+      }, "만들기"); }, 220);
     });
     var ren = menuRow(L, "이름 바꾸기", MI.rename, false, function () {
       L.close();
@@ -439,7 +443,7 @@ export function install() {
         if (nm === name) return;
         api("/api/folders/rename", "POST", { folder_id: id, name: nm }).then(function () { toast("“" + nm + "”(으)로 이름을 바꿨어요"); try { W.dispatchEvent(new CustomEvent("gx:refresh", { detail: { tl: true } })); } catch (e) {} })
           .catch(function (e) { var w = e && e.body && e.body.detail; toast(e && e.status === 409 ? (w === "busy" ? "이 폴더는 다른 작업 중이에요. 잠시 뒤 다시 해 주세요" : "같은 이름의 폴더가 있어요") : e && e.status === 422 ? "쓸 수 없는 이름이에요" : e && e.status === 403 ? (RREASON[w] || "이름을 바꿀 권한이 없습니다") : "이름을 바꾸지 못했어요"); });
-      }); }, 220);
+      }, "바꾸기"); }, 220);
     });
     var rsub = el("small", "ft-mi-s", "확인하는 중…"); ren._col.appendChild(rsub); ren.disabled = true; ren.classList.add("ft-mi-off");
     var res = null;
@@ -447,7 +451,7 @@ export function install() {
       if (!res || !res.ok) return;
       L.close();
       var n = res.media;
-      setTimeout(function () { sure("“" + (name || "폴더") + "” 삭제", "이 폴더와 안의 사진·동영상 " + n.toLocaleString("ko-KR") + "개를 지워요. 시놀로지 폴더는 휴지통이 켜져 있으면 휴지통으로, library 는 내 폴더의 #recycle 로 옮겨요.", "폴더 삭제", function () {
+      setTimeout(function () { sure("“" + (name || "폴더") + "” 삭제", "이 폴더와 안의 사진·동영상 " + n.toLocaleString("ko-KR") + "개를 지워요. 시놀로지 폴더는 휴지통이 켜져 있으면 휴지통으로, library 는 내 폴더의 #recycle 로 옮겨요. 휴지통이 꺼진 폴더에서는 되돌릴 수 없어요.", "폴더 삭제", function () {
         api("/api/folders/delete", "POST", { folder_id: id, media: n }).then(function () {
           toast("“" + (name || "폴더") + "” 폴더를 삭제했어요"); try { W.dispatchEvent(new CustomEvent("gx:refresh", { detail: { tl: true } })); } catch (e) {}
         }).catch(function (e) { toast(e && e.status === 403 ? "삭제 권한이 없습니다. 아무것도 지우지 않았어요" : e && e.status === 409 ? "그 사이 폴더 내용이 바뀌어 지우지 않았어요" : "폴더를 지우지 못했어요"); });
@@ -493,20 +497,21 @@ export function install() {
     }, { title: "옮길 폴더 고르기", use: "이 폴더로 옮기기" });
   }
   /* 0.85.0 (사용자 요청): 라이브 포토 변환. 어떤 기기에 맞출지 고르고 확인하면, 바꿀 수 있는 사진을 알려 준 뒤 원본을 변환본으로 바꾼다. */
-  var CV = [["apple", "아이폰 · Synology Photos", "라이브 포토 (사진 + MOV 두 파일)"], ["android", "갤럭시 · 안드로이드", "모션 포토 (영상이 든 사진 한 파일)"]];
+  /* 0.88.11 (앱 ConvertFlow 와 같게): 확인창 모양. 본문 글 아래 라디오 두 줄, [닫기] [확인], 확인 뒤 같은 창의 본문이 결과 안내로 바뀐다 */
+  var CV = [["apple", "아이폰 · 라이브 포토 (사진 + MOV 두 파일)"], ["android", "갤럭시·안드로이드 · 모션 포토 (한 파일)"]];
   var CVSKIP = { already: "이미 그 형식", not_motion: "모션·라이브 포토가 아님", format: "HEIC·JPEG 가 아님", too_big: "너무 큼", name_taken: "같은 이름의 MOV 가 있음" };
   function convertMany(ids, done) {
     if (!ids || !ids.length) return;
     ids = ids.slice();
-    var L = layer("라이브 포토 변환", "ft-small ft-cv"), pick = "", list = el("div", "ft-cv-l"), go = el("button", "ft-btn ft-pri", "확인"), note = el("p", "ft-note", "어떤 기기에 맞게 바꿀까요?");
+    var L = dialog("라이브 포토 변환"), pick = "", list = el("div", "ft-drad"), go = el("button", "ft-tb", "확인"), note = el("p", "ft-dp", "어떤 기기에 맞게 바꿀까요?");
     list.setAttribute("role", "radiogroup"); go.type = "button"; go.disabled = true;
     CV.forEach(function (c) {
-      var b = el("button", "ft-cv-o"); b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", "false");
-      b.appendChild(el("i")); var tx = el("span"); tx.appendChild(el("b", "", c[1])); tx.appendChild(el("small", "", c[2])); b.appendChild(tx);
+      var b = el("button", "ft-drad-o"); b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", "false");
+      b.appendChild(el("i")); b.appendChild(el("span", "", c[1]));
       b.onclick = function () { pick = c[0]; go.disabled = false; Array.prototype.forEach.call(list.children, function (x) { x.setAttribute("aria-checked", String(x === b)); }); };
       list.appendChild(b);
     });
-    L.body.appendChild(note); L.body.appendChild(list); L.body.appendChild(go);
+    L.body.appendChild(note); L.body.appendChild(list); L.acts.appendChild(L.btn("닫기")); L.acts.appendChild(go);
     go.onclick = function () {
       go.disabled = true; go.textContent = "확인하는 중…";
       api("/api/assets/live/check", "POST", { ids: ids, target: pick }).then(function (r) {
@@ -519,8 +524,8 @@ export function install() {
         }
         var n = r.ids.length;
         note.textContent = n + "장을 변환해요" + (sk.length ? " · 제외: " + sk.join(", ") : "") + ".";
-        L.body.appendChild(el("p", "ft-note", "원본은 변환본으로 바뀌어요. 원본은 시놀로지 휴지통(꺼져 있으면 완전히 삭제) 또는 내 폴더의 #recycle 로 가요. 즐겨찾기·태그·앨범은 그대로예요." + (pick === "android" ? " 영상의 소리는 다시 압축돼요." : "")));
-        var run = el("button", "ft-btn ft-danger", n + "장 변환 (원본 교체)"); run.type = "button"; L.body.appendChild(run);
+        L.body.appendChild(el("p", "ft-dp", "원본은 변환본으로 바뀌어요. 원본은 시놀로지 휴지통(꺼져 있으면 완전히 삭제) 또는 내 폴더의 #recycle 로 가요. 즐겨찾기·태그·앨범은 그대로예요." + (pick === "android" ? " 영상의 소리는 다시 압축돼요." : "")));
+        var run = el("button", "ft-tb ft-tb-err", n + "장 변환 (원본 교체)"); run.type = "button"; L.acts.appendChild(run);
         run.onclick = function () {
           L.close(); dlProg(0, 0, n + "장 변환하는 중…");
           api("/api/assets/live", "POST", { ids: r.ids, target: pick, ticket: r.ticket }).then(function (x) {
@@ -546,26 +551,26 @@ export function install() {
     sure(n + "장 삭제", "서버에서 지워요. 휴지통이 켜진 폴더는 휴지통으로 옮겨지고, 꺼진 폴더는 복구할 수 없어요.", "삭제", function () {
       dlProg(0, 1, "지우는 중…");
       api("/api/assets/delete/check", "POST", { ids: ids }).then(function (c) {
-        if (c && c.disabled) { dlEnd("이 서버에서는 삭제가 꺼져 있어요"); return null; }
+        if (c && c.disabled) { dlEnd("이 서버에서는 삭제가 꺼져 있어요", true); return null; }
         if (!c || !c.ok) {
           var parts = [];
           if (c && c.denied > 0) parts.push("지울 권한(DSM 쓰기 권한)이 없는 사진이 있어요");
           if (c && c.unknown > 0) { var nm = c.unknown_names && c.unknown_names[0] && c.unknown_names[0].name; parts.push("지울 수 있는지 확인하지 못한 사진이 있어요" + (nm ? " (" + nm + ")" : "")); }
           if (c && c.read_only_mount > 0) parts.push("읽기 전용 폴더의 사진이에요");
-          dlEnd((parts.length ? parts : ["지울 수 없는 사진이 섞여 있어요"]).join(" · ") + ". 아무것도 지우지 않았어요.");
+          dlEnd((parts.length ? parts : ["지울 수 없는 사진이 섞여 있어요"]).join(" · ") + ". 아무것도 지우지 않았어요.", true);
           return null;
         }
         return api("/api/assets/delete", "POST", { ids: ids, ticket: c.ticket });
       }).then(function (r) {
         if (!r) return;
         var d = r.deleted || 0;
-        dlEnd(d === ids.length ? n + "장을 삭제했어요" : "일부만 지워졌어요 (" + d + "/" + ids.length + ")");
+        dlEnd(d === ids.length ? n + "장을 삭제했어요" : "일부만 지워졌어요 (" + d + "/" + ids.length + ")", d !== ids.length);
         try { W.dispatchEvent(new CustomEvent("gx:refresh", { detail: { tl: true } })); } catch (e) {}
         if (done) done();
       }).catch(function (e) {
         var st = e && e.status, msg = (e && e.body && e.body.detail) || "";
         dlEnd(st === 401 ? "로그인이 만료됐어요" : st === 403 ? "삭제가 허용되지 않아요 (" + msg + ")" : st === 409 ? "사진이 바뀌었거나 이미 지우는 중이에요. 잠시 뒤에 다시 해 주세요"
-          : st === 413 ? "한 번에 지울 수 있는 장수를 넘었어요. 나눠서 지워 주세요" : "삭제하지 못했어요" + (st ? " (" + st + ") " + msg : ""));
+          : st === 413 ? "한 번에 지울 수 있는 장수를 넘었어요. 나눠서 지워 주세요" : "삭제하지 못했어요" + (st ? " (" + st + ") " + msg : ""), true);
       });
     });
   }
@@ -593,58 +598,63 @@ export function install() {
   }
   var SHARE_GESTURE_MS = 3500;
   function shareErr(e) { return "공유하지 못했어요" + (e && e.name ? " (" + e.name + ")" : ""); }
+  /* 0.88.11 (앱 ShareProgressBar 와 같게): 공유할 원본을 받는 동안 화면 아래 떠 있는 카드. "원본을 받는 중 (n/N)" + [취소], 그 아래 진행 막대.
+     브라우저는 터치 뒤 몇 초만 공유 창을 허용해서, 늦어 거부되면 카드에 [공유] 단추를 붙여 한 번 더 누르게 한다 */
+  function shareCard(total) {
+    var c = el("div", "ft-shc"), row = el("div", "ft-shc-r"), t = el("span", "ft-shc-t"), x = el("button", "ft-tb", "취소"), bar = el("i", "ft-shc-b"), fill = el("b");
+    c.setAttribute("role", "status"); x.type = "button"; bar.appendChild(fill); row.appendChild(t); row.appendChild(x); c.appendChild(row); c.appendChild(bar); D.body.appendChild(c);
+    var K = { gone: false };
+    K.close = function () { if (K.gone) return; K.gone = true; c.remove(); };
+    K.fail = function (msg) { K.close(); notice(msg, true); };
+    K.set = function (n) { t.textContent = "원본을 받는 중 (" + n + "/" + total + ")"; fill.style.width = (n * 100 / total) + "%"; };
+    K.ready = function (go) { t.textContent = "준비됐어요. 공유를 눌러 주세요"; fill.style.width = "100%"; var b = el("button", "ft-tb", "공유"); b.type = "button"; b.onclick = go; row.appendChild(b); };
+    x.onclick = function () { K.close(); notice("공유를 취소했어요"); };
+    K.set(0);
+    return K;
+  }
   T.share = function (item) {
-    var t0 = Date.now(), L = layer("공유", "ft-small"), st = el("p", "ft-note", "원본을 불러오는 중…");
-    L.body.appendChild(st);
+    var t0 = Date.now(), C = shareCard(1);
     var maxMB = 2048; // 0.56.4: 200MB 제한을 2GB 로 (큰 동영상 공유)
     original(item).then(function (o) {
-      if (o.blob.size > maxMB * 1048576) { st.textContent = "파일이 커서(" + Math.round(o.blob.size / 1048576) + "MB) 앱으로 바로 공유할 수 없어요. 원본 받기를 쓰세요."; return; }
+      if (C.gone) return;
+      if (o.blob.size > maxMB * 1048576) { C.fail("파일이 커서(" + Math.round(o.blob.size / 1048576) + "MB) 앱으로 바로 공유할 수 없어요. 원본 받기를 쓰세요."); return; }
+      C.set(1);
       var name = fname(item.id, EXT[o.type] || "");
-      // 불러오자마자 공유 창을 연다. 브라우저가 터치 직후 몇 초만 공유를 허용해서, 너무 늦어 거부되면 그때만 버튼을 보여 준다.
-      function manual(msg) {
-        st.textContent = msg;
-        var b = el("button", "ft-btn ft-pri", "공유하기"); b.type = "button";
-        b.onclick = function () { shareFile(o.blob, name, o.type).then(function () { L.close(); }).catch(function (e) { if (e && e.name !== "AbortError") toast(shareErr(e)); }); };
-        L.body.appendChild(b);
-      }
+      function go() { shareFile(o.blob, name, o.type).then(C.close).catch(function (e) { if (e && e.name === "AbortError") C.close(); else C.fail(shareErr(e)); }); }
       /* 0.79.0: 브라우저는 터치 뒤 약 5초만 공유 창을 허용한다. 그보다 오래 걸렸으면 자동으로 열지 않고 바로 단추를 보여 준다.
          자동 시도가 어떤 이유로든 거부되면(기기마다 오류 이름이 다르다) 닫지 않고 단추를 보여 준다. */
-      if (Date.now() - t0 > SHARE_GESTURE_MS) { manual("준비됐어요. 버튼을 눌러 공유해 주세요."); return; }
-      shareFile(o.blob, name, o.type).then(function () { L.close(); }).catch(function (e) {
-        if (e && e.name === "AbortError") { L.close(); return; }
-        manual("준비됐어요. 버튼을 눌러 공유해 주세요.");
+      if (Date.now() - t0 > SHARE_GESTURE_MS) { C.ready(go); return; }
+      shareFile(o.blob, name, o.type).then(C.close).catch(function (e) {
+        if (e && e.name === "AbortError") { C.close(); return; }
+        C.ready(go);
       });
-    }).catch(function () { st.textContent = "원본을 불러오지 못했어요."; });
+    }).catch(function () { if (!C.gone) C.fail("원본을 불러오지 못했어요."); });
   };
 
-  /* 여러 장 공유: 원본을 차례로 불러와 한 번에 보낸다. 불러오자마자 공유 창을 열고, 거부되면 버튼을 보여 준다. */
+  /* 여러 장 공유: 원본을 차례로 불러와 한 번에 보낸다. 불러오자마자 공유 창을 열고, 거부되면 카드에 [공유] 단추를 붙인다. */
   T.shareMany = function (ids, done) {
-    var t0 = Date.now(), MAXN = 30, MAXMB = 2048, L = layer("공유", "ft-small"), st = el("p", "ft-note", ""), files = [], total = 0, i = 0;
-    L.body.appendChild(st);
-    if (ids.length > MAXN) { st.textContent = "한 번에 " + MAXN + "장까지 공유할 수 있어요."; return; }
+    var t0 = Date.now(), MAXN = 30, MAXMB = 2048, files = [], total = 0, i = 0;
+    if (ids.length > MAXN) { notice("한 번에 " + MAXN + "장까지 공유할 수 있어요.", true); return; }
+    var C = shareCard(ids.length);
     function send() { return navigator.share({ files: files }); }
-    function manual(msg) {
-      st.textContent = msg;
-      var b = el("button", "ft-btn ft-pri", "공유하기"); b.type = "button";
-      b.onclick = function () { send().then(function () { L.close(); if (done) done(); }).catch(function (e) { if (e && e.name !== "AbortError") toast(shareErr(e)); }); };
-      L.body.appendChild(b);
-    }
+    function go() { send().then(function () { C.close(); if (done) done(); }).catch(function (e) { if (e && e.name === "AbortError") C.close(); else C.fail(shareErr(e)); }); }
     (function next() {
+      if (C.gone) return;
       if (i >= ids.length) {
-        if (!(navigator.canShare && navigator.canShare({ files: files }))) { st.textContent = "이 기기는 여러 장을 바로 공유할 수 없어요. 한 장씩 공유해 주세요."; return; }
-        if (Date.now() - t0 > SHARE_GESTURE_MS) { manual("준비됐어요. 버튼을 눌러 공유해 주세요."); return; }
-        send().then(function () { L.close(); if (done) done(); }).catch(function (e) {
-          if (e && e.name === "AbortError") { L.close(); return; }
-          manual("준비됐어요. 버튼을 눌러 공유해 주세요.");
+        if (!(navigator.canShare && navigator.canShare({ files: files }))) { C.fail("이 기기는 여러 장을 바로 공유할 수 없어요. 한 장씩 공유해 주세요."); return; }
+        if (Date.now() - t0 > SHARE_GESTURE_MS) { C.ready(go); return; }
+        send().then(function () { C.close(); if (done) done(); }).catch(function (e) {
+          if (e && e.name === "AbortError") { C.close(); return; }
+          C.ready(go);
         });
         return;
       }
-      st.textContent = "원본을 불러오는 중… (" + (i + 1) + "/" + ids.length + ")";
       original({ id: ids[i] }).then(function (o) {
+        if (C.gone) return;
         total += o.blob.size;
-        if (total > MAXMB * 1048576) { st.textContent = "합계가 " + MAXMB + "MB를 넘어 앱으로 바로 공유할 수 없어요. 장수를 줄여 주세요."; return; }
-        files.push(new File([o.blob], fname(ids[i], EXT[o.type] || ""), { type: o.type })); i++; next();
-      }).catch(function () { st.textContent = "원본을 불러오지 못했어요."; });
+        if (total > MAXMB * 1048576) { C.fail("합계가 " + MAXMB + "MB를 넘어 앱으로 바로 공유할 수 없어요. 장수를 줄여 주세요."); return; }
+        files.push(new File([o.blob], fname(ids[i], EXT[o.type] || ""), { type: o.type })); i++; C.set(i); next();
+      }).catch(function () { if (!C.gone) C.fail("원본을 불러오지 못했어요."); });
     })();
   };
 
@@ -692,7 +702,7 @@ export function install() {
           mk.disabled = false;
           toast(e && e.status === 409 ? "같은 이름의 폴더가 있어요" : e && e.status === 422 ? "쓸 수 없는 이름이에요 (/ \\ : * ? \" < > | 와 . @ # 로 시작하는 이름)" : e && e.status === 403 ? "이 폴더에는 만들 권한이 없어요" : "폴더를 만들지 못했어요");
         });
-      });
+      }, "만들기");
     };
     L.body.appendChild(crumb); L.body.appendChild(list);
     var cur = null;
@@ -1065,7 +1075,10 @@ export function install() {
   T.createMenu = function () {
     var m = T.sheetMenu("", []).add;
     m("앨범", "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M8 15l3-3 2 2 3-3 M10 3v6l2-1.5L14 9V3", function () { if (sh.gxNewAlbumGo) sh.gxNewAlbumGo(); });
-    m("업로드", "M12 16V4M7 9l5-5 5 5M5 20h14", function () { T.upload(); });   // 0.87.5: 앱처럼 올리기 화면(올릴 위치 · 사진·동영상 선택)을 바로 연다
+    m("업로드", "M12 16V4M7 9l5-5 5 5M5 20h14", function () { T.upload(); });
+    /* 0.88.11 (앱 CreateSheet 와 같게): 올리는 중이면 "업로드" 줄 오른쪽에 남은 개수 뱃지 */
+    var upN = T.upLive ? T.upLive() : 0;
+    if (upN) { var rows = D.querySelectorAll(".ft-menu .ft-mi"); rows[rows.length - 1].appendChild(el("em", "ft-badge", String(upN))); }   // 0.87.5: 앱처럼 올리기 화면(올릴 위치 · 사진·동영상 선택)을 바로 연다
     if (T.uploadLinkNew) m("업로드 요청 링크", "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5 M12 18v-6 M9.5 14.5 12 12l2.5 2.5", function () { T.uploadLinkNew(); });
   };
   T.myLinks = function () {

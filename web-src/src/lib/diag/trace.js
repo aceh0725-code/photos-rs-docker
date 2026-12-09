@@ -1,5 +1,8 @@
 // 상세 성능 계측 (?diag=1 또는 진단 패널로 켰을 때만 받는다).
 // public/assets/diag-trace.js 를 모듈로 옮긴 것이다. 동작은 같고, 켜져 있을 때만 lib/core/addons.js 가 받아서 install() 을 부른다.
+import { sh } from "../core/shared.js";
+/* 0.88.11: 확인은 앱과 같은 확인창(sh.GxFt.sure). 없으면 브라우저 confirm */
+const sure = (t, m, l) => new Promise((ok) => { if (sh.GxFt && sh.GxFt.sure) { sh.GxFt.sure(t, m, l, () => ok(true)); } else ok(confirm(m)); });
 /* Opt-in, privacy-preserving performance trace for Photos NAS.
  * Enable with ?diag=1 or the panel. Events stay in this browser's IndexedDB until exported/cleared.
  * Never records photo paths, query values, request/response bodies, cookies, or user-entered text.
@@ -167,7 +170,7 @@ export function install() {
       if (action === 'hide') { panel.remove(); panel = null; panelCount = null; panelStatus = null; const b = document.createElement('button'); b.textContent = '진단 열기'; b.style.cssText = 'position:fixed;z-index:2147483647;right:8px;bottom:8px;padding:10px'; b.id = 'diag-reopen'; b.onclick = () => { b.remove(); renderPanel(); }; document.body.appendChild(b); }
       if (action === 'toggle') { enabled = !enabled; try { localStorage.setItem(enabledKey, enabled ? '1' : '0'); } catch (_) {} if (enabled) startFrameLoop(); updatePanel(); record('diagnostic_state', { enabled }); if (!enabled) flush(); }
       if (action === 'export') { await exportReport(); }
-      if (action === 'clear') { if (!confirm('이 브라우저에 저장된 진단 기록을 모두 삭제할까요?')) return; const wasEnabled = enabled; enabled = false; await flush(); const db = await openDb(); if (db) await new Promise(resolve => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = tx.onerror = tx.onabort = resolve; }); eventCount = 0; pending.length = 0; enabled = wasEnabled; updatePanel(); if (panelCount) panelCount.textContent = '0 events'; }
+      if (action === 'clear') { if (!(await sure('진단 기록 지우기', '이 브라우저에 저장된 진단 기록을 모두 삭제할까요?', '삭제'))) return; const wasEnabled = enabled; enabled = false; await flush(); const db = await openDb(); if (db) await new Promise(resolve => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = tx.onerror = tx.onabort = resolve; }); eventCount = 0; pending.length = 0; enabled = wasEnabled; updatePanel(); if (panelCount) panelCount.textContent = '0 events'; }
     });
     updatePanel();
   }

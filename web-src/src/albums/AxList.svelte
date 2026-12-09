@@ -4,7 +4,7 @@
   import { sh } from "../lib/core/shared.js";
   import Icon from "../ui/Icon.svelte";
   import { untrack } from "svelte";
-  import { text, styleStr, noFalse, attachRef } from "../lib/dom.js";
+  import { text, styleStr, attachRef } from "../lib/dom.js";
   import { fxPrefsLoad, fxPrefsSave, fxAutoG, fxAutoC } from "../lib/core/folders.js";
   import { AX_ROLE, axN } from "../lib/core/albums.js";
   import { watch, _init, pinchColumns } from "../lib/hooks.svelte.js";
@@ -18,10 +18,7 @@ let {
   retry,
   setSel,
   answer,
-  mk,
   setMk,
-  busy,
-  create,
 } = $props();
 let axs = $state.raw((() => {
       try {
@@ -169,18 +166,4 @@ const PT_SC = [
           !err}<SkelRows kind="card" n={6} />{/if}{#if albums.length > 0 || data}<div
       class="fx-folders"
       style={styleStr(gst)}>{#each albums as a (a.id)}<GxCard cls="ax-c" id={a.id} name={a.name} cover={a.cover} list={false} label={`앨범 ${a.name}${a.count == null ? "" : ", " + a.count + "개"}`} onClick={() => setSel(a.id)} lines={[{ t: a.count == null ? "…" : axN(a.count) + "개" }]} >{#snippet icon()}<Icon k="album" size={34} />{/snippet}</GxCard>{/each}</div>{/if}<div
-      class="fx-pad"></div></div></div>{#if mk != null}<AxSheet title="새 앨범" form={true} onClose={() => setMk(null)}  ><input
-  class="ax-in"
-  autofocus={true}
-  value={mk}
-  maxlength="80"
-  placeholder="앨범 이름"
-  oninput={(e) => setMk(e.target.value)}
-  onkeydown={(e) => e.key === "Enter" && mk.trim() && !busy && create()}
-  aria-label="앨범 이름" /><p
-  class="ax-note">만든 뒤 사진을 직접 담거나, 폴더 조건으로 자동으로 채우거나, 다른 사람과 공유할 수 있어요. 앨범은 원본 파일을 옮기거나 복사하지 않아요.</p><div
-  class="ax-btns"><button
-    type="button"
-    class="ax-btn ax-pri"
-    disabled={noFalse(busy || !mk.trim())}
-    onclick={create}>만들기</button></div></AxSheet>{/if}
+      class="fx-pad"></div></div></div>

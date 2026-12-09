@@ -71,3 +71,18 @@ export function notice(message, err) {
   if (!message) return;
   snack(String(message), { ms: (err == null ? ERR.test(String(message)) : err) ? 5000 : 3000 });
 }
+
+/* 0.88.11 (앱과 같게): 진행 중 스낵바. 끝날 때까지 떠 있고, 같은 스낵바의 글만 바꾼다 (예: "받는 중 3/10"). 끝나면 notice 로 바꾼다 */
+export function hold(message) {
+  if (el && el.dataset.hold) {
+    el.querySelector(".gx-snack-t").textContent = message;
+    return;
+  }
+  snack(message, { ms: 10 * 60 * 1000 });
+  el.dataset.hold = "1";
+}
+
+/* 진행 중 스낵바를 끝낼 것 없이 닫는다 (예: 고르기 창을 띄우기 전) */
+export function unhold() {
+  if (el && el.dataset.hold) close();
+}
