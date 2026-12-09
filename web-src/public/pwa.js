@@ -4,7 +4,7 @@
   // 보기 범위(전체/개인/공유): 타임라인·지도 요청에 scope 를 붙인다 (설정은 localStorage gx.scope, 앱 시작 전에 이미 적용된다)
   try {
     var f0 = window.fetch;
-    window.__gxScope = function () { try { var v = localStorage.getItem("gx.scope"); if (v && v.indexOf("keys:") === 0) return v; if (localStorage.getItem("gx.noscope") === "1") return "all"; return v === "all" || v === "personal" || v === "shared" ? v : "personal"; } catch (e) { return "personal"; } };
+    window.__gxScope = function () { try { var v = localStorage.getItem("gx.scope"); if (v && v.indexOf("keys:") === 0) return v; if (localStorage.getItem("gx.noscope") === "1") return "all"; return v === "all" || v === "personal" || v === "shared" ? v : "all"; } catch (e) { return "all"; } };
     window.fetch = function (u, o) {
       try { var sc = window.__gxScope(); if (typeof u === "string" && /^\/api\/(timeline|map\/(clusters|photos|time-range))(\?|$)/.test(u) && u.indexOf("scope=") < 0) u += (u.indexOf("?") < 0 ? "?" : "&") + "scope=" + encodeURIComponent(sc); } catch (e) {}
       return f0.call(this, u, o);
