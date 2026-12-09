@@ -7,6 +7,7 @@
   import Icon from "../ui/Icon.svelte";
   import InfoSheet from "./InfoSheet.svelte";
   import MediaPane from "./MediaPane.svelte";
+  import MotionKeyEditor from "./MotionKeyEditor.svelte";
   import { apiFetch } from "../lib/core/net.js";
   import { gxAb, gxXm, previewUrl, groupKey, groupLabel } from "../lib/core/media.js";
   import { BXI, BX_SKIP, BX_CHROME } from "../lib/core/info.js";
@@ -859,6 +860,7 @@
     ["link", "링크 공유"],
     ["share", "공유"],
   ];
+  let keyEdit = $state(null);
   const live = $derived(d && d.type !== "video" && (d.motion || (cur.motion && cur.motion.available)));
 </script>
 
@@ -1059,6 +1061,12 @@
             <Icon b={x[0]} size={22} w={1.8} /><span>{x[1]}</span>
           </button>
         {/each}
+        {#if live}
+          <!-- 0.88.17 (앱 0.21.34): 모션 포토·라이브 포토의 대표 사진 편집 -->
+          <button type="button" class="bx-fb" onclick={() => (keyEdit = d)}>
+            <Icon b="edit" size={22} w={1.8} /><span>편집</span>
+          </button>
+        {/if}
         <button
           type="button"
           class="bx-fb"
@@ -1074,3 +1082,4 @@
 
   </div>
 {/if}
+{#if keyEdit}<MotionKeyEditor item={keyEdit} onClose={() => (keyEdit = null)} />{/if}

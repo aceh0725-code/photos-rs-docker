@@ -235,7 +235,7 @@ pub fn plan(r: &tokio_postgres::Row, target: &str) -> Result<Vec<&'static str>, 
     Err(stream::not_found("live_native"))
 }
 
-fn read_checked(settings: &Settings, skey: &str, rel: &str, size: Option<i64>, mtime: Option<i64>, ino: Option<i64>) -> Result<Vec<u8>, ApiError> {
+pub(crate) fn read_checked(settings: &Settings, skey: &str, rel: &str, size: Option<i64>, mtime: Option<i64>, ino: Option<i64>) -> Result<Vec<u8>, ApiError> {
     let size = size.unwrap_or(0);
     if size == 0 || size > settings.live_max_mb.saturating_mul(1024 * 1024) {
         return Err(stream::not_found("live_too_big"));
@@ -249,6 +249,10 @@ fn read_checked(settings: &Settings, skey: &str, rel: &str, size: Option<i64>, m
 
 /// (바이트, mime, 태그, 파일 이름). 변환이 안 되면 404.
 pub fn convert(settings: &Settings, asset_id: &str, r: &tokio_postgres::Row, target: &str, part: &str) -> Result<(Bytes, String, String, String), ApiError> {
+    // 대표 사진 바꾸기(앱 0.21.34): "frame:<us>:<폭>" 은 그 장면의 그림, "key:<us>" 는 그 장면을 대표로 한 새 모션 포토 JPEG
+    if target.starts_with("frame:") || target.starts_with("key:") {
+        return crate::motionkey::convert(settings, asset_id, r, target);
+    }
     let parts = plan(r, target)?;
     if !parts.contains(&part) {
         return Err(stream::not_found("live_part"));

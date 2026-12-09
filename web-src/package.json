@@ -1,7 +1,7 @@
 {
   "name": "photos-rs-web-src",
   "private": true,
-  "version": "0.88.16",
+  "version": "0.88.17",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {

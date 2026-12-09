@@ -1457,7 +1457,7 @@ dependencies = [
 
 [[package]]
 name = "photos"
-version = "0.88.16"
+version = "0.88.17"
 dependencies = [
  "anyhow",
  "axum",

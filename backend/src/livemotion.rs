@@ -260,7 +260,7 @@ pub fn read_galaxy(b: &[u8]) -> R<Option<(Vec<u8>, Vec<u8>)>> {
 
 // ---------------------------------------------------------------- ffmpeg
 
-fn ffmpeg(args: &[String], timeout_s: u64) -> R<()> {
+pub(crate) fn ffmpeg(args: &[String], timeout_s: u64) -> R<()> {
     let mut cmd = std::process::Command::new("ffmpeg");
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]).args(args);
     match crate::proc::run(cmd, std::time::Duration::from_secs(timeout_s)) {
@@ -316,7 +316,7 @@ fn exif_tiff_range(heic: &[u8]) -> Option<std::ops::Range<usize>> {
     (tiff < end).then_some(tiff..end)
 }
 
-fn heic_exif_tiff(heic: &[u8]) -> R<Vec<u8>> {
+pub(crate) fn heic_exif_tiff(heic: &[u8]) -> R<Vec<u8>> {
     if is_jpeg(heic) {
         let seg = jpeg_segment(heic, 0xE1, b"Exif\0\0").ok_or_else(|| ConvertError("Exif 없음".into()))?;
         return Ok(heic[seg.start + 10..seg.end].to_vec());
@@ -466,7 +466,7 @@ fn meta_args(info: &ExifInfo, apple: bool) -> Vec<String> {
     a
 }
 
-fn tmpdir() -> R<tempfile::TempDir> {
+pub(crate) fn tmpdir() -> R<tempfile::TempDir> {
     tempfile::tempdir().map_err(|e| ConvertError(format!("임시 폴더: {e}")))
 }
 
@@ -1062,12 +1062,12 @@ pub fn sefd_box(video_off: u32, video_len: u32, autoplay: Option<&[u8]>) -> Vec<
 
 // ---------------------------------------------------------------- JPEG 모션 포토
 
-fn is_jpeg(b: &[u8]) -> bool {
+pub(crate) fn is_jpeg(b: &[u8]) -> bool {
     b.starts_with(&[0xFF, 0xD8])
 }
 
 /// 그림 데이터(SOS) 앞의 구간 가운데 `marker` 이고 `head` 로 시작하는 것 (마커부터 끝까지)
-fn jpeg_segment(b: &[u8], marker: u8, head: &[u8]) -> Option<std::ops::Range<usize>> {
+pub(crate) fn jpeg_segment(b: &[u8], marker: u8, head: &[u8]) -> Option<std::ops::Range<usize>> {
     let mut i = 2;
     while i + 4 <= b.len() && b[i] == 0xFF {
         let m = b[i + 1];

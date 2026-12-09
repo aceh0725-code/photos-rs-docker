@@ -30,6 +30,7 @@ mod heif;
 mod imaging;
 mod jobs;
 mod livemotion;
+mod motionkey;
 mod localauth;
 mod media_server;
 mod proc;
