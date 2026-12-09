@@ -912,6 +912,7 @@ export function install() {
     linkoff: '<path d="M9 17H7a5 5 0 0 1-1.8-9.7M15 7h2a5 5 0 0 1 2.6 9.3M8 12h4M3 3l18 18"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
     upfile: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 18v-6M9.5 14.5 12 12l2.5 2.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
     group: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M18 20a6 6 0 0 0-2.5-4.9"/>',
     more: '<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="2.8"/>'
   };
@@ -1150,25 +1151,27 @@ export function install() {
         pm.type = "button"; pm.innerHTML = svg("group", 24) + '<span class="pt-lk-t"><b>파트너와 공유</b></span>'; pm.onclick = function () { toast("개발 중입니다"); };
         pr.appendChild(pm); host.appendChild(pr);
       }
-      var sh1 = items.filter(function (it) { return it.t === "s"; }), up1 = items.filter(function (it) { return it.t === "u"; });
-      host.appendChild(el("h3", "pt-lk-h", "내 공유 링크"));
-      if (!sh1.length) host.appendChild(el("p", "pt-lk-n", "공유 중인 링크가 없어요"));
-      sh1.forEach(function (it) {
-        var l = it.l, v = l.views || 0, cut = ib("linkoff", "링크 폐기");
-        cut.onclick = function () { sure("링크 폐기", "이 링크로는 더 이상 쓸 수 없게 돼요.", "폐기", function () { remove([it]); }); };
-        line(it, "link", l.kind === "album" ? "앨범 · " + (l.album_name || "") : "사진 " + l.count + "장",
-          [until(l), l.allow_download ? "다운로드 가능" : "열람만", l.has_password ? "비밀번호" : null, v > 0 ? "열람 " + v + "회" : null].filter(Boolean).join(" · "),
-          function () { T.linkDetail(l.id, function (u) { if (u) items = items.map(function (x) { return x.t === "s" && x.l.id === u.id ? { t: "s", l: Object.assign({}, x.l, u) } : x; }); else items = items.filter(function (x) { return !(x.t === "s" && x.l.id === l.id); }); draw(); }); }, cut);
-      });
-      var uh = el("h3", "pt-lk-h", "업로드 요청 링크");
-      if (T.uploadLinkNew && !selMode) { var nb = el("button", "pt-lk-new", "새로 만들기"); nb.type = "button"; nb.onclick = function () { T.uploadLinkNew(function () { load(); }); }; uh.appendChild(nb); }
-      host.appendChild(uh);
-      if (!up1.length) host.appendChild(el("p", "pt-lk-n", "만든 업로드 요청 링크가 없어요"));
-      up1.forEach(function (it) {
-        var l = it.l, act = l.status === "active", cut = ib(act ? "linkoff" : "trash", act ? "링크 폐기" : "목록에서 삭제");
-        cut.onclick = function () { if (act) sure("링크 폐기", "이 링크로는 더 이상 쓸 수 없게 돼요.", "폐기", function () { remove([it]); }); else sure("링크 삭제", "목록에서 지워요. 올라온 파일은 그대로 있어요.", "삭제", function () { remove([it]); }); };
-        line(it, "upfile", l.title || l.folder || "업로드 링크", (ST_UP[l.status] || l.status) + " · 파일 " + (l.files || 0) + "개 · " + until(l),
-          function () { if (T.uploadLinkEdit) T.uploadLinkEdit(l, function () { load(); }); }, cut);
+      /* 0.88.14 (앱 0.21.28 과 같게): 구역 제목 없이 한 목록. 공유 링크(사용 중)와 업로드 요청 링크를 만든 때 내림차순으로 섞고, 앞 아이콘으로 가른다. 맨 위 행이 업로드 요청 링크 만들기 */
+      if (T.uploadLinkNew && !selMode) {
+        var nr = el("div", "pt-lk"), nm = el("button", "pt-lk-m");
+        nm.type = "button"; nm.innerHTML = svg("plus", 24) + '<span class="pt-lk-t"><b>업로드 요청 링크 만들기</b></span>'; nm.onclick = function () { T.uploadLinkNew(function () { load(); }); };
+        nr.appendChild(nm); host.appendChild(nr);
+      }
+      if (!items.length) host.appendChild(el("p", "pt-lk-n", "만든 링크가 없어요"));
+      items.forEach(function (it) {
+        var l = it.l;
+        if (it.t === "s") {
+          var v = l.views || 0, cut = ib("linkoff", "링크 폐기");
+          cut.onclick = function () { sure("링크 폐기", "이 링크로는 더 이상 쓸 수 없게 돼요.", "폐기", function () { remove([it]); }); };
+          line(it, "link", l.kind === "album" ? "앨범 · " + (l.album_name || "") : "사진 " + l.count + "장",
+            [until(l), l.allow_download ? "다운로드 가능" : "열람만", l.has_password ? "비밀번호" : null, v > 0 ? "열람 " + v + "회" : null].filter(Boolean).join(" · "),
+            function () { T.linkDetail(l.id, function (u) { if (u) items = items.map(function (x) { return x.t === "s" && x.l.id === u.id ? { t: "s", l: Object.assign({}, x.l, u) } : x; }); else items = items.filter(function (x) { return !(x.t === "s" && x.l.id === l.id); }); draw(); }); }, cut);
+        } else {
+          var act = l.status === "active", cut2 = ib(act ? "linkoff" : "trash", act ? "링크 폐기" : "목록에서 삭제");
+          cut2.onclick = function () { if (act) sure("링크 폐기", "이 링크로는 더 이상 쓸 수 없게 돼요.", "폐기", function () { remove([it]); }); else sure("링크 삭제", "목록에서 지워요. 올라온 파일은 그대로 있어요.", "삭제", function () { remove([it]); }); };
+          line(it, "upfile", l.title || l.folder || "업로드 링크", (ST_UP[l.status] || l.status) + " · 파일 " + (l.files || 0) + "개 · " + until(l),
+            function () { if (T.uploadLinkEdit) T.uploadLinkEdit(l, function () { load(); }); }, cut2);
+        }
       });
       if (selMode && !items.length) setSel(false);
     }

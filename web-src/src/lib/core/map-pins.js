@@ -171,12 +171,102 @@ export function mxPinsInstall(map, on) {
   else map.setLayoutProperty("mx-pins", "visibility", on ? "visible" : "none");
   if (!on) {
     map.getSource("mx-pins").setData(EMPTY);
+    shown = null;
+    animId++;
     last = "";
   }
 }
 
 let tok = 0,
   last = "";
+/**
+ * 확대 단계가 한 단계 바뀔 때 핀이 사라졌다 새로 뜨지 않고 움직이게 한다 (0.88.14, 앱 0.21.28 과 같게).
+ * 확대: 새 핀이 부모 핀(한 단계 낮은 칸) 자리에서 제 자리로 270ms 감속(easeOut cubic)으로 퍼진다.
+ * 축소: 옛 핀이 새 부모 핀 자리로 모여든 뒤 새 핀으로 바뀐다. 부모를 못 찾으면 제자리, 핀이 400개 넘으면 생략
+ */
+const ANIM_MS = 270,
+  ANIM_MAX = 400;
+let shown = null, // { z, pins, feats } 지금 지도에 놓인 것 (빈 목록으로 바뀌어도 마지막 비어 있지 않은 것을 기억한다)
+  animId = 0,
+  grow = null; // 진행 중인 확대 애니메이션 { t0, z, par, from: Map(key → 출발 좌표), feats }
+const keyZ = (k) => {
+  const a = k.split("|");
+  return { q: a[0], z: +a[1], gx: +a[2], gy: +a[3] };
+};
+const feat = (f, c) => ({ ...f, geometry: { type: "Point", coordinates: c } });
+const cellKey = (k) => k.split("|").slice(2).join("|");
+const parentOf = (par, key) => {
+  const k = keyZ(key), q = par.get(Math.floor(k.gx / 2) + "|" + Math.floor(k.gy / 2));
+  return q ? [q.lon, q.lat] : null;
+};
+const ease = (t) => 1 - Math.pow(1 - t, 3);
+function put(src, feats, pins) {
+  const set = (fs) => src.setData({ type: "FeatureCollection", features: fs });
+  const prev = shown, z = pins.length ? keyZ(pins[0].key).z : -1;
+  if (!feats.length) return (animId++, (grow = null), set(feats)); // 비우기: 기억은 그대로
+  shown = { z, pins, feats };
+  const my = ++animId;
+  const tween = (from, to, done) => {
+    const t0 = performance.now();
+    const step = (now) => {
+      if (my !== animId) return;
+      const t = Math.min(1, (now - t0) / ANIM_MS), e = ease(t);
+      set(to.map((f, i) => feat(f, [from[i][0] + (f.geometry.coordinates[0] - from[i][0]) * e, from[i][1] + (f.geometry.coordinates[1] - from[i][1]) * e])));
+      t < 1 ? requestAnimationFrame(step) : done && done();
+    };
+    requestAnimationFrame(step);
+  };
+  const off = !window.requestAnimationFrame || feats.length > ANIM_MAX || (prev && prev.feats.length > ANIM_MAX);
+  // 확대 중에 핀이 더 받아져 같은 단계로 다시 놓일 때는 애니메이션을 이어 간다
+  if (grow && grow.z === z && performance.now() - grow.t0 < ANIM_MS && !off) {
+    animId = grow.id;
+    grow.feats = feats;
+    for (const f of feats) grow.from.has(f.properties.key) || grow.from.set(f.properties.key, parentOf(grow.par, f.properties.key) || f.geometry.coordinates);
+    return;
+  }
+  grow = null;
+  if (!prev || off || prev.z < 0 || z < 0) return set(feats);
+  const dz = z - prev.z;
+  if (dz === 1) {
+    // 확대: 새 핀을 부모 핀 자리에서 출발시킨다
+    const par = new Map(prev.pins.map((q) => [cellKey(q.key), q]));
+    const from = new Map();
+    let any = false;
+    for (const f of feats) {
+      const c = parentOf(par, f.properties.key);
+      c && (any = true);
+      from.set(f.properties.key, c || f.geometry.coordinates);
+    }
+    if (!any) return set(feats);
+    const g = (grow = { t0: performance.now(), z, par, from, feats, id: my });
+    const step = (now) => {
+      if (animId !== g.id || grow !== g) return;
+      const t = Math.min(1, (now - g.t0) / ANIM_MS), e = ease(t);
+      set(g.feats.map((f) => {
+        const a = g.from.get(f.properties.key) || f.geometry.coordinates, c = f.geometry.coordinates;
+        return feat(f, [a[0] + (c[0] - a[0]) * e, a[1] + (c[1] - a[1]) * e]);
+      }));
+      if (t < 1) requestAnimationFrame(step);
+      else grow = null;
+    };
+    set(feats.map((f) => feat(f, from.get(f.properties.key))));
+    requestAnimationFrame(step);
+    return;
+  }
+  if (dz === -1) {
+    // 축소: 옛 핀이 새 부모 핀 자리로 모여든 뒤 새 핀으로 바뀐다
+    const par = new Map(pins.map((q) => [cellKey(q.key), q]));
+    let any = false;
+    const to = prev.feats.map((f) => {
+      const c = parentOf(par, f.properties.key);
+      c && (any = true);
+      return c ? feat(f, c) : f;
+    });
+    if (!any) return set(feats);
+    return tween(prev.feats.map((f) => f.geometry.coordinates), to, () => my === animId && set(feats));
+  }
+  set(feats);
+}
 /**
  * 핀을 지도에 놓는다 (0.88.7, 앱 0.21.19 와 같게): 대표 사진을 아는 핀만 놓고, 모르는 핀은 받은 뒤에 12개씩 묶어 놓는다.
  * 수만 있는 빈 핀을 먼저 놓았다가 사진으로 바꾸면 반짝거려서, 핀은 다 그려진 채로 나타난다. 핀 목록이 지난번과 같으면 소스를 다시 넣지 않는다
@@ -202,7 +292,7 @@ export async function mxPlacePins(map, pins, accent, qs) {
     const fc = { type: "FeatureCollection", features: feats }, js = JSON.stringify(fc);
     if (js === last) return;
     const src = map.getSource("mx-pins");
-    src && (src.setData(fc), (last = js));
+    src && (put(src, feats, pins), (last = js));
   };
   const known = new Map();
   for (const p of pins) if (covers.has(p.key)) known.set(p.key, covers.get(p.key));
@@ -232,7 +322,7 @@ export async function mxPlaceStops(map, stops, accent) {
     feats.push({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] }, properties: { img: name, n: s.items.length, si: i } });
   }
   const fc = { type: "FeatureCollection", features: feats }, js = JSON.stringify(fc), src = map.getSource("mx-pins");
-  js !== last && src && (src.setData(fc), (last = js));
+  js !== last && src && (animId++, (shown = null), src.setData(fc), (last = js));
 }
 /** 그리던 핀을 멈춘다 (보기를 바꿀 때) */
 export const mxPinsStop = () => void ++tok;
