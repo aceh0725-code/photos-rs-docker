@@ -38,22 +38,47 @@ async fn suggest(ctx: Ctx) -> ApiResult {
     let conn = ctx.db().await?;
     let s = ctx.require_session(&conn).await?;
     let pat = format!("%{}%", like(q.trim()));
+    // 0.88.19 (앱 요청): 한글 브랜드("소니"→SONY)와 판매 이름("갤럭시 S23"→SM-S911N…)으로도 찾는다. value 는 DB 값 그대로, 보일 이름은 label.
+    crate::devnames::ensure(&ctx.st).await;
+    let brands: Vec<String> = crate::devnames::brand_makes(q.trim()).into_iter().map(|b| format!("%{}%", like(b))).collect();
+    let codes = crate::devnames::codes_for(q.trim(), 3000);
+    let tr = crate::devnames::translate(q.trim());
+    let pat2 = (tr != q.trim().to_lowercase()).then(|| format!("%{}%", like(tr.trim())));
     let mut out: Vec<J> = Vec::new();
     for kind in ["make", "model", "lens"] {
         let c = col(kind).unwrap_or("camera_make");
+        let mut extra = match kind {
+            "make" if !brands.is_empty() => format!(" OR m.{c} ILIKE ANY(%(brands)s)"),
+            "model" if !codes.is_empty() => format!(" OR upper(m.{c}) = ANY(%(codes)s)"),
+            _ => String::new(),
+        };
+        if kind == "model" && pat2.is_some() {
+            extra.push_str(&format!(" OR m.{c} ILIKE %(pat2)s ESCAPE '\\'"));
+        }
         let sql = format!(
-            "SELECT m.{c}, count(*) FROM asset_metadata m {ACCESS} WHERE m.{c} IS NOT NULL AND m.{c} <> '' AND m.{c} ILIKE %(pat)s ESCAPE '\\' {} \
+            "SELECT m.{c}, count(*) FROM asset_metadata m {ACCESS} WHERE m.{c} IS NOT NULL AND m.{c} <> '' AND (m.{c} ILIKE %(pat)s ESCAPE '\\'{extra}) {} \
              GROUP BY m.{c} ORDER BY count(*) DESC, m.{c} LIMIT 3",
             vscope()
         );
-        let p: Vec<(&str, Arg)> = vec![
+        let mut p: Vec<(&str, Arg)> = vec![
             ("uid", s.user_id.into()),
             ("stale", ctx.st.settings.authz_list_max_stale_seconds.into()),
             ("pat", pat.clone().into()),
             ("skeys", ctx.scope_keys().into()),
         ];
+        if extra.contains("brands") {
+            p.push(("brands", brands.clone().into()));
+        }
+        if extra.contains("codes") {
+            p.push(("codes", codes.clone().into()));
+        }
+        if extra.contains("pat2") {
+            p.push(("pat2", pat2.clone().into()));
+        }
         for r in conn.qn(&sql, p).await? {
-            out.push(json!({"kind": kind, "value": r.s(0), "count": r.i64(1)}));
+            let v = r.s(0);
+            let label = if kind == "model" { crate::devnames::name(None, Some(&v)) } else { None };
+            out.push(json!({"kind": kind, "value": v, "count": r.i64(1), "label": label}));
         }
     }
     Ok(json_with(&json!({"values": out}), &NO_STORE))

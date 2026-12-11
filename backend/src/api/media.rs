@@ -855,6 +855,17 @@ pub async fn info_with(ctx: &Ctx, asset_id: &str, acc: Access) -> ApiResult {
         Err(_) => vec![],
     };
     body["tags"] = J::Array(tags);
+    // 0.88.19 (앱 요청): 모델 코드의 판매 이름. 앱·PWA 는 "Galaxy S23 (SM-S911N)" 처럼 보인다. 모르면 null (코드 그대로).
+    crate::devnames::ensure(&ctx.st).await;
+    let (mk, md) = match row.os(11).filter(|x| !x.is_empty()) {
+        Some(m) => (row.os(10), Some(m)),
+        None => {
+            let d = &body["video"]["data"]["device"];
+            (d["make"].as_str().map(String::from), d["model"].as_str().map(String::from))
+        }
+    };
+    body["camera_name"] = json!(crate::devnames::name(mk.as_deref(), md.as_deref()));
+    body["camera_model"] = json!(md);
     let albums: Vec<J> = match ctx.db().await {
         Ok(conn) => conn
             .qn(

@@ -12,7 +12,7 @@ use super::vdevice;
 use crate::config::Settings;
 use crate::db::{Db, RowExt};
 
-pub const VERSION: i64 = 3; // 3: 삼성 smta/mdln. 기기 이름이 이미 있는 2 는 다시 읽지 않는다
+pub const VERSION: i64 = 4; // 3: 삼성 smta/mdln. 4: 썸네일이 든 큰 smta 의 mdln. 기기 이름이 이미 있는 것은 다시 읽지 않는다
 const MAX_OUTPUT: usize = 4_000_000;
 const MAX_TAGS: usize = 200;
 const MAX_TAG_LEN: usize = 2000;

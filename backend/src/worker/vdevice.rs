@@ -159,8 +159,44 @@ fn sony_name(code: &str) -> Option<&'static str> {
         "ILME-FX3" => "FX3",
         "ILME-FX30" => "FX30",
         "ILME-FX6" => "FX6",
+        "ILCE-7RM3" => "\u{3b1}7R III",
+        "ILCE-7M2" => "\u{3b1}7 II",
+        "ILCE-7" => "\u{3b1}7",
+        "ILCE-6000" => "\u{3b1}6000",
+        "ILCE-6100" => "\u{3b1}6100",
+        "ILCE-6300" => "\u{3b1}6300",
+        "ILCE-6500" => "\u{3b1}6500",
+        "DSC-RX100M7" => "RX100 VII",
+        "DSC-RX100M6" => "RX100 VI",
+        "DSC-RX100M5A" => "RX100 V A",
+        "DSC-RX100M5" => "RX100 V",
+        "DSC-RX100M4" => "RX100 IV",
+        "DSC-RX100M3" => "RX100 III",
+        "DSC-RX100M2" => "RX100 II",
+        "DSC-RX100" => "RX100",
+        "DSC-RX10M4" => "RX10 IV",
         _ => return None,
     })
+}
+
+const SONY_CODES: &[&str] = &[
+    "ILCE-7CM2", "ILCE-7CR", "ILCE-7C", "ILCE-7M4", "ILCE-7M3", "ILCE-7SM3", "ILCE-7RM5", "ILCE-7RM4", "ILCE-9M3", "ILCE-1", "ILCE-6700", "ILCE-6400",
+    "ILCE-6600", "ZV-1M2", "ILME-FX3", "ILME-FX30", "ILME-FX6", "ILCE-7RM3", "ILCE-7M2", "ILCE-7", "ILCE-6000", "ILCE-6100", "ILCE-6300", "ILCE-6500",
+    "DSC-RX100M7", "DSC-RX100M6", "DSC-RX100M5A", "DSC-RX100M5", "DSC-RX100M4", "DSC-RX100M3", "DSC-RX100M2", "DSC-RX100", "DSC-RX10M4",
+];
+const DJI_CODES: &[&str] = &["FC220", "FC6310", "FC2204", "L1D-20C", "L2D-20C", "FC7203", "FC7303", "FC3170", "FC3411", "FC3582"];
+
+/// 사진 EXIF 의 카메라 코드형 모델(대문자) → 판매 이름 (0.88.19, `devnames`). 휴대폰은 구글 목록이 맡는다.
+pub fn camera_code_name(_make: &str, code: &str) -> Option<String> {
+    if let Some(n) = sony_name(code) {
+        return Some(n.to_string());
+    }
+    dji_code_name(code).map(|n| format!("DJI {n}"))
+}
+
+/// (코드, 판매 이름) 전부: 제품 이름 검색용
+pub fn camera_codes() -> Vec<(&'static str, String)> {
+    SONY_CODES.iter().chain(DJI_CODES).filter_map(|c| camera_code_name("", c).map(|n| (*c, n))).collect()
 }
 
 fn filename_make(base: &str) -> Option<&'static str> {
@@ -348,8 +384,26 @@ fn udta(r: &mut Reader, out: &mut Scan, a: u64, b: u64, where_: &str) {
         } else if e - s <= 200_000 && out.ud(&name).is_none() {
             let d = r.read(s, e, 200_000);
             out.udta.push((name, d));
+        } else if name == "smta" && out.ud(&name).is_none() {
+            // 갤럭시 smta 는 썸네일(sthm/stjp)이 들어 있으면 수백 KB 가 된다. 큰 하위 칸은 건너뛰고 작은 칸(mdln 등)만 읽는다.
+            let d = smta_small(r, s, e);
+            out.udta.push((name, d));
         }
     }
+}
+
+/// 큰 smta 에서 작은 하위 칸만 [크기]["이름"][내용] 그대로 이어 붙인다. smta 는 앞 4바이트(version/flags) 뒤에 칸이 온다.
+fn smta_small(r: &mut Reader, s: u64, e: u64) -> Vec<u8> {
+    let mut d = Vec::new();
+    for (_, cs, ce) in boxes(&mut r.f, s + 4, e) {
+        if ce - cs <= 4096 {
+            d.extend(r.read(cs - 8, ce, 4104));
+        }
+    }
+    if samsung_mdln(&d).is_none() {
+        d.extend(r.read(e.saturating_sub(64 * 1024).max(s), e, 64 * 1024)); // 칸 구조가 다르면 끝쪽만
+    }
+    d
 }
 
 fn trak(r: &mut Reader, out: &mut Scan, a: u64, b: u64, idx: usize) {
@@ -940,6 +994,19 @@ mod tests {
         assert_eq!(p["focal_length_35mm"], json!(24.0));
         assert_eq!(p["latitude"], json!(37.5));
         assert_eq!(p["altitude"], json!(50.5));
+    }
+    #[test]
+    fn big_smta_mdln() {
+        // 갤럭시: moov/udta/smta(400KB 썸네일 + mdln) 안의 모델 번호
+        let bx = |t: &[u8], body: &[u8]| [&((body.len() + 8) as u32).to_be_bytes()[..], t, body].concat();
+        let smta = bx(b"smta", &[&[0u8; 4][..], &bx(b"saut", &[0; 8]), &bx(b"sthm", &vec![0xAB; 408_000]), &bx(b"mdln", b"SM-S948N")].concat());
+        let udta = bx(b"udta", &[bx(b"auth", b"    Galaxy S23"), smta].concat());
+        let file = [bx(b"ftyp", b"isom    "), bx(b"moov", &udta)].concat();
+        let p = std::env::temp_dir().join(format!("vdev_smta_{}.mp4", std::process::id()));
+        std::fs::write(&p, &file).unwrap();
+        let sc = scan_boxes(&p).unwrap();
+        std::fs::remove_file(&p).ok();
+        assert_eq!(sc.ud("smta").and_then(|v| samsung_mdln(v)).as_deref(), Some("SM-S948N"));
     }
     #[test]
     fn codes() {

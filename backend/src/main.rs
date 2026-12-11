@@ -22,6 +22,7 @@ mod authz;
 mod config;
 mod db;
 mod derivatives;
+mod devnames;
 mod diag;
 mod dsm;
 mod envdata;

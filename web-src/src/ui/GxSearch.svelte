@@ -104,7 +104,7 @@
   // 0.87.7 (앱과 같게): 지역 · 태그 · 촬영 정보를 누르면 "← 이름" 화면(태그는 ⋮ 이름 바꾸기 · 태그 지우기)에 사진 격자
   let ddOpen = $state(false);
   closeOnBack(() => ddOpen, () => (ddOpen = false));
-  const detailTitle = $derived(lst && !q.trim() ? lst.title : mode ? (mode.kind === "tag" ? "#" + mode.region.name : mode.kind === "exif" ? mode.region.value : mode.region.name) : "");
+  const detailTitle = $derived(lst && !q.trim() ? lst.title : mode ? (mode.kind === "tag" ? "#" + mode.region.name : mode.kind === "exif" ? (mode.region.label ? `${mode.region.label} (${mode.region.value})` : mode.region.value) : mode.region.name) : "");
   function tagMenu(act) {
     ddOpen = false;
     const name = mode.region.name;
@@ -230,7 +230,7 @@
         <button type="button" class="ps-ln" onclick={() => pick("tag", t)}>{@render ico("tag")}<span><b>{t.name}</b><small>{`태그 · ${nf(t.count)}장`}</small></span></button>
       {/each}
       {#each sug.exif as x (x.kind + x.value)}
-        <button type="button" class="ps-ln" onclick={() => pick("exif", x)}>{@render ico("exif")}<span><b>{x.value}</b><small>{`${{ make: "제조사", model: "기기", lens: "렌즈" }[x.kind] || "촬영 정보"} · ${nf(x.count)}장`}</small></span></button>
+        <button type="button" class="ps-ln" onclick={() => pick("exif", x)}>{@render ico("exif")}<span><b>{x.label ? `${x.label} (${x.value})` : x.value}</b><small>{`${{ make: "제조사", model: "기기", lens: "렌즈" }[x.kind] || "촬영 정보"} · ${nf(x.count)}장`}</small></span></button>
       {/each}
       {#each sug.folders as f (f.id)}
         <button type="button" class="ps-ln" onclick={() => onFolder && onFolder(f.id)}>{@render ico("folder")}<span><b>{f.name}</b>{#if (f.path || []).length}<small>{f.path.join(" / ")}</small>{/if}</span></button>

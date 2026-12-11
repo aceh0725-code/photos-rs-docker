@@ -37,7 +37,9 @@
     [I.aperture > 0 && "ƒ/" + short(I.aperture), I.shutter > 0 && bxShutter(I.shutter), I.focal > 0 && short(I.focal) + "mm", I.iso > 0 && "ISO " + I.iso].filter(Boolean).join(" · "),
   );
   const camReal = $derived(!!VS && VS.camName !== "카메라 정보 없음");
-  const camT = $derived(I.camera || (camReal ? VS.camName : null) || I.lens || (VS && VS.lens) || null);
+  // 0.88.19: 서버가 주는 판매 이름이 있으면 "Galaxy S23 (SM-S911N)" (앱과 같게)
+  const named = $derived(I.camera_name && I.camera_model ? `${I.camera_name} (${I.camera_model})` : null);
+  const camT = $derived(named || I.camera || (camReal ? VS.camName : null) || I.lens || (VS && VS.lens) || null);
   const lensT = $derived(I.lens || (VS && VS.lens) || null);
   const camSub = $derived([lensT !== camT && lensT, specs, camReal && !VS.lens && VS.guess].filter(Boolean).join(" · "));
   const RAWX = ["DNG", "ARW", "NEF", "CR2", "CR3", "RAF", "ORF", "RW2", "PEF", "SRW", "RAW", "NRW", "IIQ", "3FR"];
@@ -115,7 +117,7 @@
           ...((V.rawTags.device_probe || {}).strings || []).map((x) => ["파일 안 문자열", x]),
         ]
       : [];
-    const camName = bxPhone(dv) || I.camera || (V.guess && bxPhone(V.guess)) || "카메라 정보 없음";
+    const camName = named || bxPhone(dv) || I.camera || (V.guess && bxPhone(V.guess)) || "카메라 정보 없음";
     const lens = dv.lens_model ? dv.lens_model : null;
     const guess = !dv.lens_model && !bxPhone(dv) && !I.camera && V.guess && bxPhone(V.guess) ? `추정: 같은 폴더·같은 시간대 사진 ${V.guess.photos || ""}장의 카메라` : null;
     // 자세히 보기 칸: [제목, [[이름, 값], ...] (값이 비면 "정보 없음", 이름이 null 이면 건너뜀)]
