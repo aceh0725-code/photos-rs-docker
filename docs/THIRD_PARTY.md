@@ -7,7 +7,7 @@
 | --- | --- | --- |
 | Svelte 5, Vite (빌드 도구) | `web-src` 의존성 | MIT |
 | @tanstack/virtual-core | 번들 | MIT |
-| MapLibre GL JS 4.7.1 | `web-src/public/vendor/maplibre-4.7.1` | BSD-3-Clause (폴더 안 LICENSE.txt) |
+| MapLibre GL JS 5.24.2 | `web-src/public/vendor/maplibre-5.24.2` | BSD-3-Clause (폴더 안 LICENSE.txt) |
 | Media Chrome 4.19.3 (Mux) | 번들, `assets/vendor-media-chrome.js` | MIT |
 | Noto Sans KR | `web-src/public/fonts/notosanskr` | SIL OFL 1.1 |
 | Google Sans | `web-src/public/fonts/googlesans` | SIL OFL 1.1 (폴더 안 LICENSE.txt) |

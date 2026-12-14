@@ -29,7 +29,7 @@ export const MX = {
   spring: { k: 320, z: 1 },
   baseTimeout: 8e3,
   baseFailLimit: 4,
-  vendor: "/vendor/maplibre-4.7.1/",
+  vendor: "/vendor/maplibre-5.24.2/",
   world: "/maps/world.json",
   glyphs: "/maps/glyphs/{fontstack}/{range}.pbf",
   store: "gx.map3",

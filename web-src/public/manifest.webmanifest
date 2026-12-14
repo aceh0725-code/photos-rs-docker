@@ -1,6 +1,6 @@
 {
-  "name": "photos 갤러리",
-  "short_name": "photos 갤러리",
+  "name": "nPhoto",
+  "short_name": "nPhoto",
   "description": "NAS 사진 갤러리",
   "lang": "ko",
   "start_url": "/",

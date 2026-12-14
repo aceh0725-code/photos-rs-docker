@@ -1,15 +1,46 @@
-# 사진 앱 설치 (Docker · Synology NAS 또는 일반 서버)
+# nPhoto 설치 (Docker · Synology NAS 또는 일반 서버)
 
 이 폴더(`photos-rs`)를 NAS에 옮겨 Docker Compose로 실행합니다. 배포 ZIP에는 개인 설정과 비밀값이 담긴 `.env`를 넣지 않습니다. 별도 `.env`가 없다면 `docker-compose.yml`의 기본값을 사용하며, 기존 설치의 `.env`는 새 ZIP으로 덮어쓰지 마세요.
 
-## 실행
+## 실행 (처음 설치, 위에서부터 차례로)
 
-1. `photos-rs` 폴더를 NAS의 `/volume1/docker/photos-rs`에 옮깁니다. (File Station으로 zip을 올려 압축을 풀어도 됩니다. zip 안에 `photos-rs` 폴더가 들어 있습니다.) 예전 FastAPI 판이 `/volume1/docker/photos`에 있으면 그 폴더에 덮어쓰지 마세요. 아래 "예전 FastAPI 판과 같이 띄우기"를 봅니다.
-2. 둘 중 하나로 실행합니다.
-   - **Container Manager**: 프로젝트 → 생성 → 이름 `photos-rs`, 경로 `docker/photos-rs`, 소스 "기존 docker-compose.yml 사용" → 다음 → 완료.
-   - **SSH**: `cd /volume1/docker/photos-rs && sudo docker compose up -d`
-3. 첫 실행은 이미지를 빌드합니다(Ubuntu 기본 이미지·HEIC 디코더·ffmpeg 내려받기, 보통 수 분). 백엔드 실행 파일(`backend/bin/photos`)과 화면(npm)은 미리 만들어 넣었으므로 NAS에서 컴파일하지 않습니다.
-4. 접속: `http://<NAS 주소>:8091` (예: `http://192.168.0.10:8091`, 테일스케일 `http://<기기이름>.<tailnet>.ts.net:8091`). 앱 계정 또는 "Synology 계정으로 로그인"으로 로그인합니다(처음에는 Synology 관리자 계정으로 로그인해 앱 계정을 만듭니다). **2단계 인증이 켜진 계정은 로그인되지 않습니다.**
+### 1. 파일 두기
+NAS 의 `/volume1/docker/photos-rs` 에 둡니다. 받는 방법은 둘 중 하나입니다.
+
+- **이미지를 받아 쓰기(공개 저장소)**: `docker-compose.yml` 과 `tools/db-entrypoint.sh` 를 같은 구조로 둡니다. NAS 에서 빌드하지 않습니다.
+- **배포 ZIP**: File Station 으로 올려 압축을 풉니다(zip 안에 `photos-rs` 폴더가 들어 있습니다). 첫 실행 때 이미지를 빌드합니다(Ubuntu 기본 이미지·HEIC 디코더·ffmpeg 내려받기, 보통 수 분. 백엔드와 화면은 미리 만들어 넣었으므로 컴파일하지 않습니다).
+
+예전 FastAPI 판이 `/volume1/docker/photos` 에 있으면 그 폴더에 덮어쓰지 마세요(아래 "예전 FastAPI 판과 같이 띄우기"). 시놀로지 없이 쓰려면 먼저 아래 "단독 실행"의 파일과 설정을 더합니다.
+
+### 2. 접속 방법 정하기 (실행하기 전에)
+기본 설정에서는 앱이 **NAS 자신(127.0.0.1:8091)에서만** 열리고 로그인 쿠키가 HTTPS 전용입니다. 그래서 `http://<NAS 주소>:8091` 로는 바로 접속되지 않습니다. 아래 중 하나를 고릅니다.
+
+- **권장: Tailscale HTTPS** — NAS 와 접속할 기기에 Tailscale 을 설치하고, Tailscale 관리 화면에서 MagicDNS 와 HTTPS 인증서를 켭니다. 설정 파일은 바꾸지 않습니다. 실행(4번) 뒤에 NAS 에 SSH 로 들어가 한 번 합니다.
+
+      sudo tailscale serve --bg --https=15001 http://127.0.0.1:8091
+
+  접속 주소는 `https://<NAS 기기이름>.<tailnet>.ts.net:15001` 입니다.
+- **집 안 네트워크에서만 http** — `docker-compose.yml` 옆에 `.env` 파일을 만들고 두 줄을 적습니다. 접속 주소는 `http://<NAS 주소>:8091` 입니다. 이 설정으로 인터넷에는 공개하지 마세요(비밀번호가 암호화되지 않고 지나갑니다).
+
+      API_BIND=0.0.0.0
+      APP_COOKIE_SECURE=false
+
+### 3. DSM 포트 맞추기 (Synology 계정으로 로그인하려면)
+앱은 NAS 의 DSM 에 로그인을 확인합니다. 기본값은 DSM HTTP 포트 **14001** 입니다. DSM 포트를 바꾸지 않았다면(기본 5000) `.env` 에 다음 줄을 적습니다. 다른 포트면 그 번호를 적습니다. 시놀로지 없이 쓰면 건너뜁니다.
+
+    DSM_BASE_URL=http://host.docker.internal:5000
+
+DSM 방화벽을 켰다면 Docker 내부 주소(172.16.0.0/12)를 허용해야 할 수 있습니다.
+
+### 4. 실행
+- **Container Manager**: 프로젝트 → 생성 → 이름 `photos-rs`, 경로 `docker/photos-rs`, 소스 "기존 docker-compose.yml 사용" → 다음 → 완료.
+- **SSH**: `cd /volume1/docker/photos-rs && sudo docker compose up -d`
+
+### 5. 첫 로그인과 첫 계정
+**외부에서 접속할 수 있게 열기 전에(포트 전달, 공개 리버스 프록시, Tailscale Funnel 등) 첫 계정을 먼저 만듭니다.** 단독 실행(`AUTH_MODE=local`)에서는 계정이 하나도 없을 때 처음 접속해 만든 사람이 관리자가 됩니다.
+
+- **Synology NAS**: 2번에서 정한 주소로 접속해 Synology 관리자 계정으로 로그인합니다. 그 뒤 설정 → 계정과 기기 → 계정 추가로 앱 계정을 만듭니다. **2단계 인증이 켜진 계정은 로그인되지 않습니다.**
+- **단독 실행**: 접속하면 "관리자 계정 만들기"가 보입니다. 설치하자마자 만듭니다.
 
 컨테이너는 `db`, `api`, `worker` 세 개이고 모두 계속 실행 중이어야 합니다. 폴더 감시와 원본 전달(예전 `media` 컨테이너)은 `worker` 안에서 돌아갑니다. DB 준비(마이그레이션)는 `api`·`worker`가 시작할 때 스스로 합니다.
 
@@ -74,7 +105,7 @@ http 로 같은 네트워크에서 접속하려면 `API_BIND=0.0.0.0` 과 `APP_C
     (새 zip 을 /volume1/docker/photos-rs-new 같은 새 폴더에 풀기)
     cd /volume1/docker/photos-rs-new
     sudo sh tools/import-from.sh /volume1/docker/<예전 폴더>
-    sudo docker compose up -d --build --remove-orphans
+    sudo docker compose up -d --build --remove-orphans    # 배포 ZIP 일 때. 이미지를 받아 쓰면 --build 없이
 
 - 스크립트가 .env 와 secrets 를 복사하고, pgdata·derivatives·geo 는 새 폴더 쪽이 비어 있으면 복사합니다(소유자·권한 유지). 직접 옮겨 두었다면 건너뜁니다.
 - 접속 포트(API_PORT)와 쿠키 이름(APP_COOKIE_NAME)을 예전과 같게 .env 에 적어 줍니다. 그래서 tailscale serve 설정도 그대로 둡니다.
@@ -136,10 +167,12 @@ http 로 같은 네트워크에서 접속하려면 `API_BIND=0.0.0.0` 과 `APP_C
 
 ## 새 버전으로 바꾸기 (이전에 설치한 경우)
 
-1. 새 `photos-rs` 폴더의 파일로 `/volume1/docker/photos-rs`를 갱신하되, 기존 `.env`, `pgdata`, `derivatives`, `secrets`는 보존합니다. 배포 ZIP에는 새 `.env`가 포함되지 않습니다. 이미지 태그는 `PHOTOS_RS_TAG`(기본 v0.88.19)만 읽으므로 예전 `.env`의 `PHOTOS_TAG`/`GALLERY_TAG`는 신경 쓰지 않아도 됩니다.
+1. 새 `photos-rs` 폴더의 파일로 `/volume1/docker/photos-rs`를 갱신하되, 기존 `.env`, `pgdata`, `derivatives`, `secrets`는 보존합니다. 배포 ZIP에는 새 `.env`가 포함되지 않습니다. 이미지 태그는 `PHOTOS_RS_TAG`(기본 v0.88.20)만 읽으므로 예전 `.env`의 `PHOTOS_TAG`/`GALLERY_TAG`는 신경 쓰지 않아도 됩니다.
    - ZIP 을 풀면 맨 위에 `photos-rs` 폴더가 하나 더 있습니다. `/volume1/docker/photos-rs` 안에 그대로 풀면 `photos-rs/photos-rs` 로 들어가 예전 파일이 그대로 남고, 다시 빌드해도 예전 버전으로 뜹니다. 안쪽 폴더의 내용을 꺼내 덮어쓰세요.
    - 덮어쓴 뒤 File Station 에서 `/docker/photos-rs/VERSION` 파일을 열어 새 버전 번호인지 확인합니다. 예전 번호라면 파일이 바뀌지 않은 것입니다.
-2. 이미지는 하나(`photos-rs`)이고 `worker`가 빌드하면 `api`도 같은 이미지를 씁니다. 업데이트할 때는 `sudo docker compose up -d --build --remove-orphans`로 다시 빌드·재생성합니다 (`--remove-orphans`는 이제 쓰지 않는 예전 `media` 컨테이너를 지웁니다). Container Manager에서는 프로젝트의 빌드/재생성 기능을 이용합니다.
+2. 업데이트 명령은 받는 방법에 따라 다릅니다 (`--remove-orphans`는 이제 쓰지 않는 예전 `media` 컨테이너를 지웁니다).
+   - 이미지를 받아 쓰기(공개 저장소): `sudo docker compose pull && sudo docker compose up -d --remove-orphans`
+   - 배포 ZIP: `sudo docker compose up -d --build --remove-orphans`로 다시 빌드·재생성합니다. 이미지는 하나(`photos-rs`)이고 `worker`가 빌드하면 `api`도 같은 이미지를 씁니다. Container Manager에서는 프로젝트의 빌드/재생성 기능을 이용합니다.
 3. DB 변경은 시작할 때 자동으로 적용됩니다.
 
 ### 이미 쓰던 데이터를 `photos/pgdata`, `photos/derivatives` 폴더로 옮기기 (1회)
@@ -151,7 +184,7 @@ http 로 같은 네트워크에서 접속하려면 `API_BIND=0.0.0.0` 과 `APP_C
     sudo mkdir -p pgdata derivatives
     sudo cp -a /volume1/@docker/volumes/gallery_pgdata/_data/. pgdata/
     sudo cp -a /volume1/@docker/volumes/gallery_derivatives/_data/. derivatives/
-    (새 파일로 덮어쓴 뒤) sudo docker compose up -d --build --remove-orphans
+    (새 파일로 덮어쓴 뒤) sudo docker compose up -d --build --remove-orphans    # 이미지를 받아 쓰면 --build 없이
 
 `pgdata`는 비어 있어야 새 DB가 만들어지고, 옮긴 데이터가 있으면 그것을 그대로 씁니다. 잘 도는 것을 확인한 뒤 예전 볼륨은 `sudo docker volume rm gallery_pgdata gallery_derivatives`로 지울 수 있습니다.
 

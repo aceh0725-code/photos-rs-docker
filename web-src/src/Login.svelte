@@ -106,7 +106,7 @@
   }
 </script>
 
-<!-- 0.87.7 (앱과 같게): 색 번짐 바탕, "photos" · "내 서버에 로그인하세요", 앱 계정/Synology 계정 칩, 둥근 입력칸 -->
+<!-- 0.87.7 (앱과 같게): 색 번짐 바탕, "nPhoto" · "내 서버에 로그인하세요", 앱 계정/Synology 계정 칩, 둥근 입력칸 -->
 <main class="lg-root lg-pt">
   <div class="lg-bg" aria-hidden="true"></div>
   <div class="lg-wrap">
@@ -114,7 +114,7 @@
       <div class="lg-logo lg-logo-img">
         <img src="/icons/icon-192.png?v=5" alt="" width="88" height="88" draggable="false" />
       </div>
-      <h1 class="lg-title">photos</h1>
+      <h1 class="lg-title">nPhoto</h1>
       <p class="lg-sub">{setup ? "처음 쓸 관리자 계정을 만드세요" : "내 서버에 로그인하세요"}</p>
     </header>
     <form onsubmit={submit} class="lg-form" aria-label={setup ? "관리자 계정 만들기" : "로그인"}>
